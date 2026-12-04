@@ -24,6 +24,8 @@
             pal: ["#b15cff", "#3dff94", "#ff8a1f", "#ff4fa3", "#34d6ff", "#ffd23f", "#7c6cff", "#ff6b6b"] }
   };
   var THEME_IDS = Object.keys(THEMES);
+  // 版面：圖表（各種圖表排成格子）、票根（一張演唱會門票）、海報（音樂祭陣容海報，越常聽的歌字越大）。配色都跟著風格
+  var LAYOUTS = ["cards", "ticket", "poster"];
   var HOME_COLOR = "#eb6834";
   var reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -38,7 +40,8 @@
   var STORE = "recap-v2";
   var saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE) || localStorage.getItem("recap-v1")) || {}; } catch (e) { saved = {}; }
-  var state = { theme: THEMES[saved.theme] ? saved.theme : "site", bg: cleanBg(saved.bg), home: null };
+  var state = { theme: THEMES[saved.theme] ? saved.theme : "site", layout: LAYOUTS.indexOf(saved.layout) >= 0 ? saved.layout : "cards",
+                bg: cleanBg(saved.bg), home: null };
   var photo = null, photoUrl = "";       // 背景照片（縮過的 canvas 與給回顧用的網址）；只在這次打開的頁面裡，不存
   function cleanBg(b) {
     b = b || {};
@@ -47,7 +50,7 @@
              tone: b.tone === "dark" ? "dark" : "light", veil: Math.min(60, Math.max(0, +b.veil || 0)) };
   }
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify({ theme: state.theme, bg: state.bg })); } catch (e) { /* 無痕模式之類存不了，就不記 */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ theme: state.theme, layout: state.layout, bg: state.bg })); } catch (e) { /* 無痕模式之類存不了，就不記 */ }
   }
   function photoMode() { return state.bg.mode === "photo" && !!photo; }
 
@@ -58,7 +61,8 @@
   function mix(c, to, t) { return "rgb(" + c.map(function (v, i) { return Math.round(v + (to[i] - v) * t); }).join(", ") + ")"; }
   function luma(c) { return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; }
   function hexMix(a, b, t) { return mix(rgbOf(a), rgbOf(b), 1 - t); }     // a 佔 t、b 佔 1 - t
-  function applyTheme(id) {
+  // solid：不管照片模式，用風格本身的顏色（票根版的票是實心的）
+  function applyTheme(id, solid) {
     var th = THEMES[id || state.theme], c;
     if (!th.bg) {          // 網站版：網站的顏色，主色可以換
       c = rgbOf(state.bg.color);
@@ -79,8 +83,10 @@
     C.id = id || state.theme; C.th = th; C.dark = !!th.dark; C.home = "#eb6834";
     C.a2 = th.a2 || C.primary; C.a3 = th.a3 || C.primary;
     C.dot = rgba(c, 0.75); C.line = rgba(c, th.dark ? 0.6 : 0.45);
+    C.light = th.a2 || mix(c, [255, 255, 255], 0.4);          // 主色的淺色：漸層的另一端（海報的年份）
+    C.band = th.a2 || mix(c, [255, 255, 255], 0.2);           // 票根色帶的另一端：淺一點就好，上面的白字才看得清楚
     C.clear = false; C.shadow = ""; C.block = C.card;
-    if (!photoMode()) return;
+    if (solid || !photoMode()) return;
     var light = state.bg.tone === "light", ink = light ? [255, 255, 255] : [17, 20, 24];
     C.clear = true;
     if (!th.bg) C.primary = state.bg.color;
@@ -415,8 +421,9 @@
     logoImg.src = D.logo;
   }
 
-  function render(id) {
+  function render(id, lay) {
     applyTheme(id);
+    lay = lay || state.layout;
     if (photoMode()) {
       // 照片填滿整張（多的裁掉、置中）；「淡化」是整張照片蓋一層跟字相反的顏色，字比較清楚
       var k = Math.max(W / photo.width, H / photo.height), pw = photo.width * k, ph = photo.height * k;
@@ -426,6 +433,13 @@
         ctx.fillRect(0, 0, W, H);
       }
     } else drawBg();
+    if (lay === "ticket") drawTicket(id);
+    else if (lay === "poster") drawPoster();
+    else drawCards();
+    kmOut.textContent = S.km === null ? "" : fill(T.km_note, { km: fmt(S.km) });
+  }
+  // 圖表版：標題、各種圖表排成格子
+  function drawCards() {
     // 標題：Logo、「XXX的163braces回顧」、年份
     var x = SAFE.l, maxW = SAFE.r - SAFE.l;
     if (logo) {
@@ -452,7 +466,228 @@
       ctx.restore();
     });
     text(T.footer, W / 2, SAFE.b - 16, 28, 400, C.muted, "center");
-    kmOut.textContent = S.km === null ? "" : fill(T.km_note, { km: fmt(S.km) });
+  }
+
+  // ---- 票根版、海報版共用的小工具
+  function tw(str, size, weight, fam) { ctx.font = font(size, weight, fam); return ctx.measureText(str).width; }
+  // 加字距的字（一個字一個字畫）；color 是 null 就只量寬度
+  function spaced(str, x, y, size, weight, color, align, sp, fam) {
+    ctx.font = font(size, weight, fam);
+    var chars = Array.from(String(str)), ws = chars.map(function (ch) { return ctx.measureText(ch).width; });
+    var total = ws.reduce(function (a, b) { return a + b; }, 0) + sp * Math.max(0, chars.length - 1);
+    if (color === null) return total;
+    var cx = align === "right" ? x - total : align === "center" ? x - total / 2 : x;
+    chars.forEach(function (ch, i) { text(ch, cx, y, size, weight, color, "left", fam); cx += ws[i] + sp; });
+    return total;
+  }
+  function drawLogo(x, y, h, maxW) {        // 回傳畫了多寬
+    if (!logo) return 0;
+    var w = Math.min(h * logo.width / logo.height, maxW), lh = w * logo.height / logo.width;
+    ctx.drawImage(logo, x, y + (h - lh) / 2, w, lh);
+    return w;
+  }
+  function dateRange() {
+    var ds = D.shows.map(function (s) { return s.d.replace(/-/g, "."); }).sort();
+    return ds[0] === ds[ds.length - 1] ? ds[0] : ds[0] + " — " + ds[ds.length - 1];
+  }
+  function cityName(id) { return cityById[id].name; }
+
+  // ================================================================ 票根版：一張演唱會門票
+  // 上半是票（場次、縣市／類型／歌、最常聽到的 3 首），撕線下面是票根（票號、最常去的縣市、每月場次畫成條碼）
+  function drawTicket(id) {
+    var X0 = 90, X1 = 990, TOP = 326, MID = 1336, BOT = 1590, NOTCH = 34, L = 146, RT = 934;
+    var x = X0 + (logo ? drawLogo(X0, 248, 64, 160) + 18 : 0);
+    ctx.font = font(30, 700);
+    text(fit(T.tk_brand, X1 - x), x, 292, 30, 700, C.muted);
+    text("163braces.info", W / 2, 1642, 26, 400, C.muted, "center");
+    applyTheme(id, true);          // 票本身是實心的：照片模式也用風格的顏色
+    // 票的外形：圓角長方形，撕線兩端各挖一個半圓
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, H);
+    ctx.moveTo(X0 + NOTCH, MID); ctx.arc(X0, MID, NOTCH, 0, Math.PI * 2);
+    ctx.moveTo(X1 + NOTCH, MID); ctx.arc(X1, MID, NOTCH, 0, Math.PI * 2);
+    ctx.clip("evenodd");
+    ctx.shadowColor = C.dark || photoMode() ? "rgba(0, 0, 0, .45)" : "rgba(20, 40, 90, .16)"; ctx.shadowBlur = 50; ctx.shadowOffsetY = 24;
+    rr(X0, TOP, X1 - X0, BOT - TOP, 40); ctx.fillStyle = C.card; ctx.fill();
+    ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    if (C.dark) { ctx.lineWidth = 2; ctx.strokeStyle = C.border; ctx.stroke(); }
+    rr(X0, TOP, X1 - X0, BOT - TOP, 40); ctx.clip();
+    var band = ctx.createLinearGradient(X0, 0, X1, 0);
+    band.addColorStop(0, C.primary); band.addColorStop(1, C.band);
+    ctx.fillStyle = band; ctx.fillRect(X0, TOP, X1 - X0, 96);
+    ctx.restore();
+    var onBand = C.id === "neon" ? "#0b0716" : "#ffffff";
+    spaced("163BRACES LIVE", L, TOP + 60, 26, 700, onBand, "left", 5);
+    spaced(YEAR, RT, TOP + 60, 26, 700, onBand, "right", 5, C.num);
+
+    var y = TOP + 96;
+    ctx.font = font(34, 600);
+    text(fit(fill(T.of, { name: D.name }), RT - L), L, y + 82, 34, 600, C.muted);
+    var yw = tw(YEAR + " ", 66, 700, C.num);
+    text(YEAR, L, y + 164, 66, 700, C.primary, "left", C.num);
+    text(T.tk_title, L + yw, y + 164, fitFont(T.tk_title, 66, 800, RT - L - yw, 36), 800, C.text);
+    var nStr = fmt(S.n), ns = fitFont(nStr, 220, 700, 420, 120, C.num), nw = tw(nStr, ns, 700, C.num);
+    text(nStr, L - 6, y + 398, ns, 700, C.primary, "left", C.num);
+    text(T.n_shows, L + nw + 18, y + 352, 40, 700, C.text);
+    text(dateRange(), L + nw + 18, y + 394, 24, 400, C.muted, "left", C.num);
+
+    // 三（或四）格：縣市、類型、歌（有住的地方再加公里數）
+    var fields = [[S.cities, T.tk_city, T.tk_u_city], [S.typeRows.length, T.tk_type, T.tk_u_type], [S.songs, T.tk_songs, T.tk_u_songs]];
+    if (S.km !== null) fields.push([S.km, T.tk_km, T.tk_u_km]);
+    var FT = y + 453, FB = FT + 177, cw = (RT - L) / fields.length;
+    ctx.fillStyle = C.border;
+    ctx.fillRect(L, FT, RT - L, 2); ctx.fillRect(L, FB, RT - L, 2);
+    for (var i = 1; i < fields.length; i++) ctx.fillRect(L + cw * i, FT, 2, FB - FT);
+    fields.forEach(function (f, i) {
+      var fx = L + cw * i + (i ? 28 : 0), v = fmt(f[0]);
+      spaced(f[1], fx, FT + 42, 20, 700, C.muted, "left", 4);
+      text(v, fx, FT + 114, fitFont(v, 64, 700, cw - (i ? 40 : 12), 30, C.num), 700, C.text, "left", C.num);
+      if (f[2]) text(f[2], fx, FT + 152, 24, 400, C.muted);
+    });
+
+    // 最常聽到的 3 首（沒有歌單就放喜歡的歌）
+    var rows = S.heard.length ? S.heard.slice(0, 3) : D.likes.slice(0, 3).map(function (t) { return { title: t }; });
+    if (rows.length) spaced(S.heard.length ? T.tk_setlist : T.tk_likes, L, FB + 46, 20, 700, C.muted, "left", 4);
+    rows.forEach(function (r, i) {
+      var ry = FB + 100 + i * 62, right = 0;
+      text("0" + (i + 1), L, ry, 26, 700, C.primary, "left", C.num);
+      if (r.n) { right = tw("×" + r.n, 28, 500, C.num) + 20; text("×" + r.n, RT, ry, 28, 500, C.muted, "right", C.num); }
+      ctx.font = font(36, 600);
+      text(fit(r.title, RT - L - 64 - right), L + 64, ry, 36, 600, C.text);
+    });
+
+    // 撕線
+    ctx.save();
+    ctx.setLineDash([12, 10]); ctx.strokeStyle = C.border; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(X0 + NOTCH + 14, MID); ctx.lineTo(X1 - NOTCH - 14, MID); ctx.stroke();
+    ctx.restore();
+
+    // 票根：票號＝年份－場次、GATE＝最常去的縣市、每月場次畫成條碼（去越多次條紋越多，沒去的月份是淡的）
+    var sy = MID + 58;
+    var no = spaced("NO.", L, sy, 22, 700, C.muted, "left", 4);
+    var left = L + no + 14 + spaced(YEAR + "-" + ("000" + S.n).slice(-4), L + no + 14, sy, 22, 700, C.text, "left", 3, C.num);
+    var right = RT - spaced(T.tk_monthly, RT, sy, 22, 700, C.muted, "right", 4);
+    if (S.cityRows.length) {        // GATE 放在左右兩段中間；縣市名太長就截掉
+      var gw = spaced("GATE", 0, 0, 22, 700, null, "left", 4), room = right - left - 60 - gw - 14;
+      ctx.font = font(22, 700);
+      var gate = fit(cityName(S.cityRows[0].id), room), cwid = spaced(gate, 0, 0, 22, 700, null, "left", 4);
+      var gx = (left + right) / 2 - (gw + 14 + cwid) / 2;
+      spaced("GATE", gx, sy, 22, 700, C.muted, "left", 4);
+      spaced(gate, gx + gw + 14, sy, 22, 700, C.text, "left", 4);
+    }
+    var BT = sy + 26, BH = 100, groups = S.buckets.map(function (b) {
+      var bars = [];
+      for (var k = 0; k < Math.max(2, b.total * 2 + 1); k++) bars.push([3 + (k % 3) * 2, k ? 3 + (k * 7 % 4) : 0]);
+      return { n: b.total, m: b.m, bars: bars, w: bars.reduce(function (sum, x) { return sum + x[0] + x[1]; }, 0) };
+    });
+    var natural = groups.reduce(function (sum, g) { return sum + g.w; }, 0);
+    var k = Math.min(1, (RT - L - 14 * 11) / natural), gap = (RT - L - natural * k) / 11, bx0 = L;
+    groups.forEach(function (g) {
+      var bx = bx0;
+      ctx.fillStyle = C.text; ctx.globalAlpha = g.n ? 1 : 0.22;
+      g.bars.forEach(function (b) { bx += b[1] * k; ctx.fillRect(bx, BT, b[0] * k, BH); bx += b[0] * k; });
+      ctx.globalAlpha = 1;
+      text(String(g.m), bx0 + g.w * k / 2, BT + BH + 30, 18, 400, C.muted, "center");
+      bx0 += g.w * k + gap;
+    });
+  }
+
+  // ================================================================ 海報版：音樂祭的陣容海報
+  // 大大的年份、場次／縣市／歌數，最常聽到的歌照次數排（越常聽字越大），最下面是去過的縣市
+  var TIERS = [[1, 128, 800], [2, 80, 800], [4, 56, 700], [5, 40, 600], [8, 30, 500]];      // [幾首, 字級, 粗細]
+  function packLines(items, size, weight, maxW, gapW) {     // 一個一個放，放不下就換行
+    var lines = [], cur = null;
+    items.forEach(function (it) {
+      var w = Math.min(maxW, tw(it, size, weight));
+      if (cur && cur.w + gapW + w <= maxW) { cur.items.push([it, w]); cur.w += gapW + w; }
+      else { cur = { items: [[it, w]], w: w, size: size, weight: weight }; lines.push(cur); }
+    });
+    return lines;
+  }
+  function drawLines(lines, y, lead, first) {
+    lines.forEach(function (ln) {
+      var sep = tw(" · ", ln.size, ln.weight), x = W / 2 - ln.w / 2;
+      y += ln.size * lead;
+      ln.items.forEach(function (it, i) {
+        if (i) {
+          ctx.globalAlpha = 0.7; text("·", x + sep / 2, y, ln.size, ln.weight, C.primary, "center"); ctx.globalAlpha = 1;
+          x += sep;
+        }
+        ctx.font = font(ln.size, ln.weight);
+        text(fit(it[0], it[1]), x, y, ln.size, ln.weight, first && ln.first ? C.primary : C.text);
+        x += it[1];
+      });
+    });
+    return y;
+  }
+  function posterHeading(label, y) {
+    var w = spaced(label, W / 2, y, 24, 700, C.muted, "center", 7);
+    ctx.fillStyle = C.border;
+    ctx.fillRect(70, y - 9, W / 2 - w / 2 - 88, 3);
+    ctx.fillRect(W / 2 + w / 2 + 18, y - 9, 1010 - (W / 2 + w / 2 + 18), 3);
+  }
+  function drawPoster() {
+    var CX = W / 2, L = 70, R = 1010, MW = R - L;
+    var pre = fill(T.ps_presents, { name: D.name }), ps = 28;
+    while (ps > 18 && spaced(pre, 0, 0, ps, 700, null, "left", ps * 0.3) > MW) ps -= 2;
+    spaced(pre, CX, 262, ps, 700, C.muted, "center", ps * 0.3);
+    var yg = ctx.createLinearGradient(0, 315, 0, 495);
+    yg.addColorStop(0, C.primary); yg.addColorStop(1, C.light);
+    text(YEAR, CX, 496, 250, 700, yg, "center", C.num);
+    spaced(T.ps_title, CX, 566, fitFont(T.ps_title, 52, 800, MW, 30), 800, C.text, "center", 3);
+
+    // 膠囊：場、縣市、首歌
+    var segs = [[S.n, T.ps_shows], [S.cities, T.ps_cities], [S.songs, T.ps_songs]].map(function (sg) {
+      var nw = tw(fmt(sg[0]), 38, 700, C.num), uw = tw(sg[1], 30, 700);
+      return { n: fmt(sg[0]), u: sg[1], nw: nw, w: 34 + nw + 8 + uw + 34 };
+    });
+    var total = segs.reduce(function (a, b) { return a + b.w; }, 0), px = CX - total / 2, PT = 598, PH = 62;
+    ctx.lineWidth = 3; ctx.strokeStyle = C.text;
+    rr(px, PT, total, PH, PH / 2); ctx.stroke();
+    segs.forEach(function (sg, i) {
+      if (i) { ctx.fillStyle = C.text; ctx.fillRect(px - 1.5, PT, 3, PH); }
+      text(sg.n, px + 34, PT + 44, 38, 700, C.primary, "left", C.num);
+      text(sg.u, px + 34 + sg.nw + 8, PT + 43, 30, 700, C.text);
+      px += sg.w;
+    });
+
+    // 陣容：最常聽到的歌（沒有歌單就放喜歡的歌），下面是去過的縣市；放不下就從最小的那排開始少放
+    var songs = S.heard.length ? S.heard.map(function (h) { return h.title; }) : D.likes.slice();
+    var cities = S.cityRows.map(function (c) { return cityName(c.id); });
+    var cityLines = packLines(cities, 30, 600, MW, tw(" · ", 30, 600));
+    var FOOT = 1576, cityH = cities.length ? cityLines.length * 45 + 70 : 0, bottom = FOOT - 70 - cityH;
+    var y = 700, count = 0, lines;
+    TIERS.forEach(function (t) { count += t[0]; });
+    count = Math.min(count, songs.length);
+    function build(n) {
+      var out = [], at = 0;
+      TIERS.forEach(function (t, ti) {
+        var part = songs.slice(at, Math.min(n, at + t[0]));
+        at += t[0];
+        if (!part.length) return;
+        packLines(part, t[1], t[2], MW, tw(" · ", t[1], t[2])).forEach(function (ln) { ln.first = ti === 0; out.push(ln); });
+      });
+      return out;
+    }
+    function height(ls) { return ls.reduce(function (a, ln) { return a + ln.size * 1.25; }, 0); }
+    for (lines = build(count); count > 1 && y + 70 + height(lines) > bottom; lines = build(--count)) { /* 少放一首再試 */ }
+    // 歌少、縣市少的時候下面會空一塊：把多的空間分一些到兩段之間
+    var extra = Math.max(0, bottom - (y + (songs.length ? 70 + height(lines) : 0))), pad = Math.min(90, extra / 3);
+    y += pad;
+    if (songs.length) {
+      posterHeading(S.heard.length ? T.ps_heard : T.likes, y + 10);
+      y = drawLines(lines, y + 40, 1.25, true) + 30 + pad;
+    }
+    if (cities.length) {
+      posterHeading(T.ps_places, y + 22);
+      drawLines(cityLines, y + 30, 1.5, false);
+    }
+    // 最下面：Logo、日期、網址
+    var foot = dateRange(), dw = tw(foot, 26, 700, C.num), site = "163braces.info", sw = tw(site, 26, 400);
+    var lw = logo ? Math.min(56 * logo.width / logo.height, 140) : 0, fw = (lw ? lw + 18 : 0) + dw + 24 + sw, fx = CX - fw / 2;
+    if (lw) { drawLogo(fx, FOOT - 46, 56, 140); fx += lw + 18; }
+    text(foot, fx, FOOT - 8, 26, 700, C.text, "left", C.num);
+    text(site, fx + dw + 24, FOOT - 8, 26, 400, C.muted);
   }
   // 風格的縮圖：每種風格各畫一次整張，縮小貼到按鈕裡；最後畫回目前選的。改了設定之後稍等一下才重畫（比較省）
   var thumbTimer = 0;
@@ -461,6 +696,10 @@
     thumbTimer = setTimeout(function () {
       themeBox.querySelectorAll("canvas").forEach(function (tc) {
         render(tc.dataset.theme);
+        tc.getContext("2d").drawImage(canvas, 0, 0, tc.width, tc.height);
+      });
+      layoutBox.querySelectorAll("canvas").forEach(function (tc) {
+        render(null, tc.dataset.layout);
         tc.getContext("2d").drawImage(canvas, 0, 0, tc.width, tc.height);
       });
       render();
@@ -534,6 +773,15 @@
   var photoNote = document.getElementById("recap-photo-note"), veilIn = document.getElementById("recap-veil");
   var kmOut = document.getElementById("recap-km"), names = T.color_names.split(",");
   var themeBox = document.getElementById("recap-themes"), colorBox = document.getElementById("recap-color-box");
+  var layoutBox = document.getElementById("recap-layouts");
+  layoutBox.innerHTML = LAYOUTS.map(function (id) {
+    return '<button type="button" class="recap-theme" role="radio" data-layout="' + id + '"><canvas width="135" height="240" data-layout="' + id +
+      '"></canvas><span>' + esc(T["layout_" + id]) + "</span></button>";
+  }).join("");
+  layoutBox.addEventListener("click", function (e) {
+    var b = e.target.closest(".recap-theme");
+    if (b) { state.layout = b.dataset.layout; bgChanged(); }
+  });
   themeBox.innerHTML = THEME_IDS.map(function (id) {
     return '<button type="button" class="recap-theme" role="radio" data-theme="' + id + '"><canvas width="135" height="240" data-theme="' + id +
       '"></canvas><span>' + esc(T["theme_" + id]) + "</span></button>";
@@ -554,6 +802,9 @@
     veilIn.value = state.bg.veil;
     themeBox.querySelectorAll(".recap-theme").forEach(function (b) {
       b.setAttribute("aria-checked", b.dataset.theme === state.theme ? "true" : "false");
+    });
+    layoutBox.querySelectorAll(".recap-theme").forEach(function (b) {
+      b.setAttribute("aria-checked", b.dataset.layout === state.layout ? "true" : "false");
     });
     colorBox.hidden = state.theme !== "site";
     photoOpts.hidden = state.bg.mode !== "photo";
@@ -666,8 +917,14 @@
                    "--rs-dim": C.muted, "--rs-block": C.block, "--rs-line": C.border, "--rs-track": C.track, "--rs-land": C.land,
                    "--rs-land-line": C.landLine, "--rs-ring": C.ring, "--rs-halo": C.halo, "--rs-shadow": C.shadow || "transparent",
                    "--rs-num": C.num };
+      applyTheme(null, true);       // 封面的票是實心的：照片模式也用風格本身的顏色
+      vars["--rs-light"] = C.light; vars["--rs-band"] = C.band;
+      vars["--rs-tk-card"] = C.card; vars["--rs-tk-ink"] = C.text; vars["--rs-tk-dim"] = C.muted; vars["--rs-tk-line"] = C.border;
+      vars["--rs-tk-on"] = C.id === "neon" ? "#0b0716" : "#ffffff";
+      applyTheme();
       Object.keys(vars).forEach(function (k) { st.setProperty(k, vars[k]); });
       cardEl.dataset.theme = C.id;
+      cardEl.dataset.layout = state.layout;
       cardEl.classList.toggle("is-photo", photoOn);
       cardEl.classList.toggle("is-dark", photoOn ? light : C.dark);
       var ph = root.querySelector(".rs-photo");
@@ -846,9 +1103,9 @@
       });
       if (home.abroad) out.push(inset(home));
     }
-    // 有住的地方：跟「我的足跡」的移動路線一樣，每個場地一個小點（r 3）、家 r 5.5，縣市名寫在旁邊。
-    // 沒有住的地方：只畫去過的縣市，點的大小照場次
-    var top = S.cityRows.length ? S.cityRows[0].n : 1, k = 0;
+    // 跟「我的足跡」的移動路線一樣的小點（r 3）：有住的地方是每個場地一個點、家 r 5.5；
+    // 沒有住的地方是每個去過的縣市一個點。縣市名寫在旁邊，場次看下面的清單
+    var k = 0;
     if (home) {
       S.route.trips.forEach(function (day) {
         day.forEach(function (s) {
@@ -858,8 +1115,8 @@
       });
     }
     S.cityRows.forEach(function (c, i) {
-      var node = NODES[c.id], r = home ? 3 : 5 + 10 * Math.sqrt(c.n / top);
-      if (!home) out.push('<circle cx="' + node.x + '" cy="' + node.y + '" r="' + r + '" class="rs-dot rs-pop"' + d(0.3 + i * 0.08) + "/>");
+      var node = NODES[c.id], r = 3;
+      if (!home) out.push('<circle cx="' + node.x + '" cy="' + node.y + '" r="3" class="rs-stop rs-pop"' + d(0.3 + i * 0.08) + "/>");
       if (node.inset) return;
       out.push('<text x="' + (node.left ? node.x - r - 3 : node.x + r + 3) + '" y="' + (node.y + 4) + '" class="rs-mlbl' + (node.left ? " rs-end" : "") + '">' +
         esc(cityLabel(c)) + "</text>");
@@ -882,8 +1139,40 @@
     return '<ol class="rs-list">' + rows.map(function (t, i) { return '<li><span class="rs-no">' + (i + 1) + "</span><span>" + esc(t) + "</span></li>"; }).join("") + "</ol>";
   }
 
+  // 封面的裝飾：霓虹的光暈每個版面都有；圓環只有圖表版（票根、海報的字比較多，圓環會壓到）
+  function deco() {
+    return C.th.deco === "orbs" ? '<div class="rs-orb rs-orb-a"></div><div class="rs-orb rs-orb-b"></div><div class="rs-orb rs-orb-c"></div>' : "";
+  }
+  function coverFoot() {
+    return '<div class="rs-cover-foot rs-in"' + d(0.9) + '><button type="button" class="rs-cta" data-act="next">' + esc(T.start) + "</button>" +
+      '<span class="rs-hint">' + esc(T.hint) + "</span></div>";
+  }
+  // 票根版的封面：一張票從下面浮上來
+  function coverTicket() {
+    return deco() + '<div class="rs-tk rs-pop-in"' + d(0.1) + '><div class="rs-tk-band"><span>163BRACES LIVE</span><span>' + YEAR + "</span></div>" +
+      '<div class="rs-tk-main">' + (D.logo ? '<img class="rs-tk-logo" src="' + esc(D.logo) + '" alt="">' : "") +
+      '<p class="rs-tk-of rs-in"' + d(0.35) + ">" + esc(fill(T.of, { name: D.name })) + "</p>" +
+      '<h1 class="rs-tk-brand rs-in"' + d(0.45) + ">" + T.brand + "</h1>" +
+      '<p class="rs-year rs-pop-in"' + d(0.6) + ">" + YEAR + "</p></div>" +
+      '<div class="rs-tk-stub"><span>NO. <b>' + YEAR + "-" + ("000" + S.n).slice(-4) + "</b></span><span>" +
+      (S.cityRows.length ? "GATE <b>" + esc(cityName(S.cityRows[0].id)) + "</b>" : "") + "</span></div></div>" + coverFoot();
+  }
+  // 海報版的封面：PRESENTS、大大的年份、最常聽到的三首先預告
+  function coverPoster() {
+    var top3 = S.heard.slice(0, 3).map(function (h) { return h.title; });
+    return deco() + (D.logo ? '<img class="rs-logo rs-in" src="' + esc(D.logo) + '" alt=""' + d(0) + ">" : "") +
+      '<div class="rs-ps"><p class="rs-ps-pre rs-in"' + d(0.15) + ">" + esc(fill(T.ps_presents, { name: D.name })) + "</p>" +
+      '<p class="rs-ps-year rs-pop-in"' + d(0.3) + ">" + YEAR + "</p>" +
+      '<p class="rs-ps-title rs-in"' + d(0.5) + ">" + esc(T.ps_title) + "</p>" +
+      (top3.length ? '<p class="rs-ps-top rs-in"' + d(0.7) + "><b>" + esc(top3[0]) + "</b>" +
+        (top3.length > 1 ? "<span>" + top3.slice(1).map(esc).join("<i>·</i>") + "</span>" : "") + "</p>" : "") +
+      "</div>" + coverFoot();
+  }
+
   var SLIDES = [
     function cover() {
+      if (state.layout === "ticket") return coverTicket();
+      if (state.layout === "poster") return coverPoster();
       return (C.th.deco === "orbs" ? '<div class="rs-orb rs-orb-a"></div><div class="rs-orb rs-orb-b"></div><div class="rs-orb rs-orb-c"></div>'
                                    : '<div class="rs-ring"></div><div class="rs-ring rs-ring-2"></div>') +
         (D.logo ? '<img class="rs-logo rs-in" src="' + esc(D.logo) + '" alt=""' + d(0) + ">" : "") +

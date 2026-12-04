@@ -61,7 +61,9 @@
     <div class="recap-controls">
       {#- 背景：單色（網站的藍色，可以換主色）或自己的照片；照片只在瀏覽器裡用，不上傳 #}
       <section class="card" id="recap-bg">
-        <h2>{{ t('recap_style') }}</h2>
+        <h2>{{ t('recap_layout') }}</h2>
+        <div class="recap-themes" id="recap-layouts" role="radiogroup" aria-label="{{ t('recap_layout') }}"></div>
+        <span class="field">{{ t('recap_style') }}</span>
         <div class="recap-themes" id="recap-themes" role="radiogroup" aria-label="{{ t('recap_style') }}"></div>
         <div id="recap-color-box">
           <span class="field">{{ t('recap_color') }}</span>
@@ -127,7 +129,12 @@
     "paused": t('rs_paused'), "close": t('rs_close'), "replay": t('rs_replay'), "making": t('rs_making'),
     "save": t('recap_download'), "dialog": t('recap_kicker', year=recap.year), "theme_site": t('theme_site'),
     "theme_midnight": t('theme_midnight'), "theme_paper": t('theme_paper'), "theme_ember": t('theme_ember'),
-    "theme_neon": t('theme_neon')}) | tojson }}</script>
+    "theme_neon": t('theme_neon'), "ps_presents": t('ps_presents', name='{name}'),
+    "layout_cards": t('layout_cards'), "layout_ticket": t('layout_ticket'), "layout_poster": t('layout_poster'), "tk_brand": t('tk_brand'), "tk_title": t('tk_title'),
+    "tk_city": t('tk_city'), "tk_type": t('tk_type'), "tk_songs": t('tk_songs'), "tk_km": t('tk_km'), "tk_u_city": t('tk_u_city'),
+    "tk_u_type": t('tk_u_type'), "tk_u_songs": t('tk_u_songs'), "tk_u_km": t('tk_u_km'), "tk_setlist": t('tk_setlist'), "tk_likes": t('tk_likes'),
+    "tk_monthly": t('tk_monthly'), "ps_title": t('ps_title'), "ps_shows": t('ps_shows'), "ps_cities": t('ps_cities'), "ps_songs": t('ps_songs'),
+    "ps_heard": t('ps_heard'), "ps_places": t('ps_places')}) | tojson }}</script>
   {% endif %}
 {% elif tab == 'submissions' %}
   {#- 上方：四種投稿的入口；下方：各自的紀錄 #}

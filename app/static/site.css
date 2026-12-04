@@ -864,6 +864,45 @@ label.field { display: block; font-size: .85rem; color: var(--muted); margin-bot
 .rs-year { font-size: calc(var(--u) * 15); line-height: 1; font-weight: 700; color: var(--rs-a); letter-spacing: -.03em; }
 .rs-cover-foot { position: absolute; left: calc(var(--u) * 3.6); right: calc(var(--u) * 3.6); bottom: calc(var(--u) * 5); display: grid; justify-items: start; gap: calc(var(--u) * 1.4); }
 .rs-cta { background: var(--rs-a) !important; color: #fff !important; font-weight: 700; font-size: calc(var(--u) * 2); padding: calc(var(--u) * 1.4) calc(var(--u) * 3.2); border-radius: 99px; }
+/* 票根版的封面：一張票（照片模式也是實心的，顏色用 --rs-tk-*），撕線兩端挖半圓 */
+.rs-card[data-layout="ticket"] .rs-slide-0 { padding-bottom: calc(var(--u) * 15); }
+.rs-tk { position: relative; color: var(--rs-tk-ink); filter: drop-shadow(0 calc(var(--u) * 1.4) calc(var(--u) * 2.6) rgba(15, 30, 70, .2)); }
+.rs-card.is-dark .rs-tk, .rs-card.is-photo .rs-tk { filter: drop-shadow(0 calc(var(--u) * 1.4) calc(var(--u) * 2.6) rgba(0, 0, 0, .5)); }
+.rs-tk-band, .rs-tk-main, .rs-tk-stub { background: var(--rs-tk-card); }
+.rs-tk-band { display: flex; justify-content: space-between; padding: calc(var(--u) * 1.6) calc(var(--u) * 3); border-radius: calc(var(--u) * 2.2) calc(var(--u) * 2.2) 0 0;
+  background: linear-gradient(90deg, var(--rs-a), var(--rs-band)); color: var(--rs-tk-on); font-size: calc(var(--u) * 1.4); font-weight: 700; letter-spacing: .18em; }
+.rs-tk-band span:last-child { font-family: var(--rs-num, var(--font)); }
+.rs-tk-main { padding: calc(var(--u) * 3) calc(var(--u) * 3) calc(var(--u) * 3.4); position: relative;
+  -webkit-mask: radial-gradient(circle calc(var(--u) * 1.9) at 0 100%, #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle calc(var(--u) * 1.9) at 100% 100%, #0000 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle calc(var(--u) * 1.9) at 0 100%, #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle calc(var(--u) * 1.9) at 100% 100%, #0000 98%, #000) right / 51% 100% no-repeat; }
+.rs-tk-logo { position: absolute; top: calc(var(--u) * 2.6); right: calc(var(--u) * 3); max-height: calc(var(--u) * 5.5); max-width: 30%; }
+.rs-tk-of { font-size: calc(var(--u) * 2); color: var(--rs-tk-dim); font-weight: 600; }
+.rs-tk-brand { font-size: calc(var(--u) * 6.4); line-height: 1.05; font-weight: 800; margin: calc(var(--u) * 1) 0 calc(var(--u) * .6) !important; }
+.rs-tk .rs-year { font-size: calc(var(--u) * 13); }
+.rs-tk-stub { display: flex; justify-content: space-between; gap: calc(var(--u) * 2); padding: calc(var(--u) * 2.4) calc(var(--u) * 3) calc(var(--u) * 2.8);
+  border-top: calc(var(--u) * .3) dashed var(--rs-tk-line); border-radius: 0 0 calc(var(--u) * 2.2) calc(var(--u) * 2.2);
+  font-size: calc(var(--u) * 1.4); letter-spacing: .16em; font-weight: 700; color: var(--rs-tk-dim);
+  -webkit-mask: radial-gradient(circle calc(var(--u) * 1.9) at 0 0, #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle calc(var(--u) * 1.9) at 100% 0, #0000 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle calc(var(--u) * 1.9) at 0 0, #0000 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle calc(var(--u) * 1.9) at 100% 0, #0000 98%, #000) right / 51% 100% no-repeat; }
+.rs-tk-stub b { color: var(--rs-tk-ink); font-family: var(--rs-num, var(--font)); }
+/* 海報版的封面：置中、大大的漸層年份 */
+.rs-card[data-layout="poster"] .rs-slide-0 { padding-bottom: calc(var(--u) * 16); }
+.rs-ps { position: relative; text-align: center; display: grid; justify-items: center; gap: calc(var(--u) * 1); }
+.rs-ps-pre { font-size: calc(var(--u) * 1.6); letter-spacing: .3em; font-weight: 700; color: var(--rs-dim); }
+.rs-ps-year { font-family: var(--rs-num, var(--font)); font-size: calc(var(--u) * 17); line-height: .9; font-weight: 700; letter-spacing: -.05em;
+  background: linear-gradient(180deg, var(--rs-a), var(--rs-light)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.rs-card.is-photo .rs-ps-year { text-shadow: none; filter: drop-shadow(0 0 calc(var(--u) * .8) var(--rs-shadow)); }
+.rs-ps-title { font-size: calc(var(--u) * 3.2); font-weight: 800; letter-spacing: .06em; }
+.rs-ps-top { margin-top: calc(var(--u) * 3) !important; display: grid; gap: calc(var(--u) * .6); padding-top: calc(var(--u) * 2.4);
+  border-top: 3px solid var(--rs-line); width: 100%; }
+.rs-ps-top b { font-size: calc(var(--u) * 6); line-height: 1.1; color: var(--rs-a); font-weight: 800; }
+.rs-ps-top span { font-size: calc(var(--u) * 3.4); font-weight: 800; }
+.rs-ps-top i { font-style: normal; color: var(--rs-a); opacity: .7; margin: 0 .3em; }
+.rs-card[data-layout="poster"] .rs-cover-foot { justify-items: center; }
 
 /* 2. 總覽 */
 .rs-mega { display: flex; align-items: baseline; gap: calc(var(--u) * 1); line-height: .9; }
@@ -913,7 +952,6 @@ label.field { display: block; font-size: .85rem; color: var(--muted); margin-bot
 .rs-on .rs-leg { stroke-dashoffset: 0; }
 .rs-leg.rs-far { stroke-dasharray: .02 .015; stroke-dashoffset: 0; opacity: 0; transition: opacity .6s; transition-delay: var(--d, 0s); }
 .rs-on .rs-leg.rs-far { opacity: 1; }
-.rs-dot { fill: var(--rs-a); fill-opacity: .8; stroke: var(--rs-ring, #fff); stroke-width: 1.5; }
 .rs-pop { transform: scale(0); transform-box: fill-box; transform-origin: center; transition: transform .5s cubic-bezier(.34, 1.56, .64, 1); transition-delay: var(--d, 0s); }
 .rs-on .rs-pop { transform: none; }
 .rs-home { fill: #eb6834; stroke: var(--rs-ring, #fff); stroke-width: 2; }
