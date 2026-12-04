@@ -310,12 +310,20 @@ def route_cities(con, lang):
             for c in Q.cities(con)]
 
 
+def recap_year(con):
+    """「我的 → 回顧」播放哪一年：後台「設定 → 我的 → 回顧」填的年份；沒填或填錯就用今年。"""
+    year = str(db.get_setting(con, "recap_year")).strip()
+    return int(year) if year.isdigit() and 2000 <= int(year) <= 2100 else int(Q.today()[:4])
+
+
 def recap_data(con, lang, visitor):
-    """「回顧」分頁的資料：勾了「我去過」的場次（含還沒到的：今年要去的也算進今年的場次）、各場歌單、喜歡的歌、地圖。
-    聽過的歌只算已經發生的場次。期間、圖表、移動距離都在瀏覽器裡算（static/recap.js），選了什麼不會送回來。"""
+    """「回顧」分頁的資料：後台設定的那一年裡勾了「我去過」的場次（含還沒到的）、各場歌單、喜歡的歌、地圖。
+    聽過的歌只算已經發生的場次。圖表、移動距離、分享圖都在瀏覽器裡算（static/recap.js），選了什麼不會送回來。"""
+    year = recap_year(con)
     perfs = con.execute("SELECT p.id, p.event_date, p.event_type_id, p.city_id, p.lat, p.lng FROM performances p "
                         "JOIN attendance a ON a.performance_id = p.id AND a.visitor_id = ? "
-                        "ORDER BY p.event_date, p.id", (visitor["id"],)).fetchall()
+                        "WHERE p.event_date BETWEEN ? AND ? ORDER BY p.event_date, p.id",
+                        (visitor["id"], "%d-01-01" % year, "%d-12-31" % year)).fetchall()
     titles, shows = {}, []
     lists = Q.setlists(con, [p["id"] for p in perfs if p["event_date"] <= Q.today()])
     for p in perfs:
@@ -328,12 +336,12 @@ def recap_data(con, lang, visitor):
                       "ll": [p["lng"], p["lat"]] if p["lat"] is not None else None})     # 場地座標；沒有的話用縣市中心
     logo = db.get_setting(con, "replay_logo_id")
     return {
-        "shows": shows, "titles": titles, "today": Q.today(),
+        "year": year, "shows_url": Q.tab_urls(con)["list"], "shows": shows, "titles": titles, "today": Q.today(),
         "types": [{"id": t["id"], "name": i18n.tr(lang, t, "name"), "color": Q.color(i)}
                   for i, t in enumerate(Q.event_types(con))],
         "cities": route_cities(con, lang),
         "likes": [i18n.tr(lang, s, "title") for s in liked_songs(con, visitor["id"])],
-        "names": {"google": "" if V.is_guest(visitor) else visitor["google_name"], "nickname": visitor["nickname"]},
+        "name": visitor["nickname"] or visitor["google_name"],      # 標題用暱稱；還沒取暱稱的用 Google 名字
         "home_saved": visitor["home_district"], "can_save_home": not V.is_guest(visitor),
         "map": taiwan.map_data(), "colors": Q.CHART_COLORS, "other_color": Q.OTHER_COLOR,
         "logo": Q.image_url(int(logo), 400) if str(logo).isdigit() else "",

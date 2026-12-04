@@ -42,6 +42,8 @@ SETTINGS = {
     "show_donation_call": "0",
     "donation_amount": "10",
     "replay_logo_id": "",
+    "recap_year": "2026",               # 粉絲在「我的 → 回顧」看到哪一年的回顧（後台「設定」改）
+    "recap_header_button": "0",         # 頁首放「▶ 2026 回顧」按鈕（點了到回顧頁自動播放）
     "charts_intro_html": "",
     "charts_intro_html_en": "",
     "setlist_intro_html": "",

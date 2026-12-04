@@ -1,172 +1,154 @@
-/* 「我的 → 回顧」：在瀏覽器裡用 Canvas 畫回顧圖（1080×1920 限時動態或 1080×1080 正方形），
- * 圖表可以拖曳、縮放、拿掉，最後輸出 JPG。資料是頁面上的 recap-data；
- * 背景可以是單色（可換主色）或自己的照片（圖表變透明底；照片只在這次的頁面裡用，不上傳也不存）。
- * 期間、住的行政區、版面、背景設定只記在這台裝置（localStorage），不會送回伺服器。 */
+/* 「我的 → 回顧」：後台設定的那一年，像 IG 限時動態一樣一頁一頁播放（封面、總覽、類型與縣市、地圖與路線、歌、總結），
+ * 最後一頁是分享圖（1080×1920，用 Canvas 畫，跟頁面上的預覽是同一張）。資料是頁面上的 recap-data。
+ * 可以改的：風格（網站版可以再選 8 種主色；深夜藍、紙本白、炭黑橘、霓虹）、背景（風格本身或自己的照片；照片只在這次的頁面裡用，
+ * 不上傳也不存）、住的地方（畫路線、算距離）。風格、背景設定只記在這台裝置（localStorage），不會送回伺服器；住的地方見 home-route.js。 */
 (function () {
   "use strict";
   var D = JSON.parse(document.getElementById("recap-data").textContent);
-  var T = D.text;
+  var T = D.text, YEAR = String(D.year);
   var FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
-  // 主色可以換（預設藍色）；背景可以是單色或自己的照片。照片模式時每張圖表都是透明底，直接疊在照片上
+  var NUM = '"Space Grotesk", ' + FONT;          // 數字用的字型（網站版以外的風格）
   var COLORS = ["#2f6fdb", "#7b5cd6", "#d9578f", "#d64545", "#e07b2a", "#2f9e6e", "#1f9bb4", "#59606b"];
+  // 風格：網站版跟著網站（白底、可以換主色，圖表用網站的配色）；深夜藍、紙本白、炭黑橘只有一個主色，圖表用主色的深淺；
+  // 霓虹是深紫底加紫、綠、橘三色，背景有光暈。deco：封面和分享圖右上角的圓環（ring）或光暈（orbs）
+  var THEMES = {
+    site: { deco: "ring" },
+    midnight: { dark: true, deco: "ring", bg: "#0d1220", card: "#151c2d", border: "#253049", text: "#edf1f8", muted: "#8e99b0",
+                accent: "#5b8cff", tones: [1, 0.7, 0.46, 0.28] },
+    paper: { deco: "ring", bg: "#f3f1ec", card: "#ffffff", border: "#e3dfd5", text: "#1b2030", muted: "#6c7081",
+             accent: "#2c5bd0", tones: [1, 0.66, 0.4, 0.2] },
+    ember: { dark: true, deco: "ring", bg: "#12110f", card: "#1c1a17", border: "#302b26", text: "#f4efe8", muted: "#9d958b",
+             accent: "#ff7a3d", tones: [1, 0.68, 0.44, 0.26] },
+    neon: { dark: true, deco: "orbs", bg: "#0b0716", bg2: "#1a0d30", card: "#160f26", border: "#2c2142", text: "#f6f1ff", muted: "#a99cc4",
+            accent: "#b15cff", a2: "#3dff94", a3: "#ff8a1f",
+            pal: ["#b15cff", "#3dff94", "#ff8a1f", "#ff4fa3", "#34d6ff", "#ffd23f", "#7c6cff", "#ff6b6b"] }
+  };
+  var THEME_IDS = Object.keys(THEMES);
+  var HOME_COLOR = "#eb6834";
+  var reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+  }
+  function fill(tpl, o) { return tpl.replace(/\{(\w+)\}/g, function (m, k) { return k in o ? o[k] : m; }); }
+  function fmt(n) { return Number(n).toLocaleString(D.lang === "en" ? "en" : "zh-TW"); }
+  function times(n) { return D.lang === "en" ? n + T.times : n + " " + T.times; }
+
+  // ------------------------------------------------------------ 設定（記在這台裝置）
+  var STORE = "recap-v2";
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE) || localStorage.getItem("recap-v1")) || {}; } catch (e) { saved = {}; }
+  var state = { theme: THEMES[saved.theme] ? saved.theme : "site", bg: cleanBg(saved.bg), home: null };
+  var photo = null, photoUrl = "";       // 背景照片（縮過的 canvas 與給回顧用的網址）；只在這次打開的頁面裡，不存
+  function cleanBg(b) {
+    b = b || {};
+    var color = COLORS.filter(function (c) { return c === String(b.color || "").toLowerCase(); })[0] || COLORS[0];
+    return { mode: b.mode === "photo" ? "photo" : "color", color: color,
+             tone: b.tone === "dark" ? "dark" : "light", veil: Math.min(60, Math.max(0, +b.veil || 0)) };
+  }
+  function save() {
+    try { localStorage.setItem(STORE, JSON.stringify({ theme: state.theme, bg: state.bg })); } catch (e) { /* 無痕模式之類存不了，就不記 */ }
+  }
+  function photoMode() { return state.bg.mode === "photo" && !!photo; }
+
+  // ------------------------------------------------------------ 顏色（分享圖與回顧共用）
   var C = {};
   function rgbOf(hex) { var n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
   function rgba(c, a) { return "rgba(" + c[0] + ", " + c[1] + ", " + c[2] + ", " + a + ")"; }
   function mix(c, to, t) { return "rgb(" + c.map(function (v, i) { return Math.round(v + (to[i] - v) * t); }).join(", ") + ")"; }
   function luma(c) { return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; }
-  function photoMode() { return state.bg.mode === "photo" && !!photo; }
-  function applyTheme() {
-    var c = rgbOf(state.bg.color);
-    C = { bg2: "#fafafa", card: "#ffffff", border: "#e5e7eb", text: "#1f2328", muted: "#646a73", home: "#eb6834",
-          land: "#eef1f5", landLine: "#cfd5dd", zero: "#d3d7dd", halo: "#ffffff", inset: "#d5dae1", ring: "#ffffff",
-          clear: false, shadow: "" };
-    C.bg1 = mix(c, [255, 255, 255], 0.88);                       // 背景上方的淡色（藍色時就是原本的 #e8effc）
-    C.primary = luma(c) > 0.6 ? mix(c, [0, 0, 0], 0.35) : state.bg.color;   // 太淺的顏色當字看不清楚，壓深一點
-    C.dot = rgba(c, 0.75); C.line = rgba(c, 0.45); C.track = C.bg1;
+  function hexMix(a, b, t) { return mix(rgbOf(a), rgbOf(b), 1 - t); }     // a 佔 t、b 佔 1 - t
+  function applyTheme(id) {
+    var th = THEMES[id || state.theme], c;
+    if (!th.bg) {          // 網站版：網站的顏色，主色可以換
+      c = rgbOf(state.bg.color);
+      C = { bg: "#fafafa", card: "#ffffff", border: "#e5e7eb", text: "#1f2328", muted: "#646a73",
+            land: "#eef1f5", landLine: "#cfd5dd", zero: "#d3d7dd", halo: "#ffffff", inset: "#d5dae1", ring: "#ffffff",
+            pal: D.colors, other: D.other_color, num: FONT };
+      C.bg1 = mix(c, [255, 255, 255], 0.88);                       // 背景上方的淡色（藍色時就是網站的 #e8effc）
+      C.primary = luma(c) > 0.6 ? mix(c, [0, 0, 0], 0.35) : state.bg.color;   // 太淺的顏色當字看不清楚，壓深一點
+      C.track = C.bg1;
+    } else {
+      c = rgbOf(th.accent);
+      C = { bg: th.bg, card: th.card, border: th.border, text: th.text, muted: th.muted, primary: th.accent, num: NUM,
+            land: hexMix(th.text, th.card, 0.08), landLine: hexMix(th.text, th.card, 0.3), zero: hexMix(th.text, th.card, 0.22),
+            halo: th.card, inset: hexMix(th.text, th.card, 0.3), ring: th.card, track: hexMix(th.text, th.card, 0.1),
+            pal: th.pal || th.tones.map(function (t) { return hexMix(th.accent, th.card, t); }),
+            other: hexMix(th.text, th.card, 0.25) };
+    }
+    C.id = id || state.theme; C.th = th; C.dark = !!th.dark; C.home = "#eb6834";
+    C.a2 = th.a2 || C.primary; C.a3 = th.a3 || C.primary;
+    C.dot = rgba(c, 0.75); C.line = rgba(c, th.dark ? 0.6 : 0.45);
+    C.clear = false; C.shadow = ""; C.block = C.card;
     if (!photoMode()) return;
     var light = state.bg.tone === "light", ink = light ? [255, 255, 255] : [17, 20, 24];
     C.clear = true;
-    C.primary = state.bg.color;
+    if (!th.bg) C.primary = state.bg.color;
     C.text = rgba(ink, 1); C.muted = rgba(ink, 0.82); C.border = rgba(ink, 0.35); C.track = rgba(ink, 0.25);
     C.land = rgba(ink, light ? 0.18 : 0.1); C.landLine = rgba(ink, 0.55); C.zero = rgba(ink, 0.4); C.inset = rgba(ink, 0.5);
     C.halo = light ? "rgba(0, 0, 0, .55)" : "rgba(255, 255, 255, .75)";
     C.ring = light ? "rgba(0, 0, 0, .35)" : "#ffffff";
     C.shadow = light ? "rgba(0, 0, 0, .5)" : "rgba(255, 255, 255, .55)";     // 字的淡陰影：不是底色，只是讓字在照片上看得清楚
+    C.block = light ? "rgba(0, 0, 0, .28)" : "rgba(255, 255, 255, .55)";    // 回顧裡的區塊：半透明，照片透得過來
   }
-  var W = 1080;
-  // 四周不放東西的比例（上、右、下、左）：限時動態的上方、下方會被 IG 的頭像、按鈕和回覆欄蓋住
-  var FORMATS = {
-    story: { h: 1920, safe: [0.10, 0.06, 0.10, 0.06] },
-    square: { h: 1080, safe: [0.06, 0.06, 0.06, 0.06] }
-  };
-  var HEADER = 136, FOOTER = 60, GAP = 20;
-  var KINDS = ["years", "types", "cities", "map", "routes", "heard", "likes", "numbers"];
+  // 圖表的顏色：類型照後台的排序、縣市照名次，超過配色數的用「其他」的灰
+  function palColor(i) { return i < C.pal.length ? C.pal[i] : C.other; }
+  var typeIndex = {};
+  D.types.forEach(function (t, i) { typeIndex[t.id] = i; });
+  function typeColor(id) { return palColor(typeIndex[id]); }
 
-  var stage = document.getElementById("recap-stage");
-  var canvas = document.getElementById("recap-canvas");
-  var ctx = canvas.getContext("2d", { alpha: false });
-  var frames = stage.querySelector(".recap-frames");
-  var guides = stage.querySelector(".recap-guides");
-
-  // ------------------------------------------------------------ 狀態（記在這台裝置）
-  var STORE = "recap-v1";
-  var saved = {};
-  try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { saved = {}; }
-  var state = {
-    format: FORMATS[saved.format] ? saved.format : "story",
-    rows: [3, 5, 8, 10].indexOf(saved.rows) >= 0 ? saved.rows : 5,
-    layouts: { story: cleanLayout(saved.layouts && saved.layouts.story), square: cleanLayout(saved.layouts && saved.layouts.square) },
-    home: null,
-    from: "", to: "",
-    bg: cleanBg(saved.bg)
-  };
-  var photo = null;          // 選的背景照片（縮過的 canvas）；只在這次打開的頁面裡，不存
-  function cleanBg(b) {
-    b = b || {};
-    return { mode: b.mode === "photo" ? "photo" : "color", color: /^#[0-9a-f]{6}$/i.test(b.color || "") ? b.color : COLORS[0],
-             tone: b.tone === "dark" ? "dark" : "light", veil: Math.min(60, Math.max(0, +b.veil || 0)) };
-  }
-  function cleanLayout(list) {
-    if (!Array.isArray(list)) return null;
-    return list.filter(function (w) {
-      return w && KINDS.indexOf(w.kind) >= 0 && isFinite(w.x) && isFinite(w.y) && isFinite(w.w);
-    });
-  }
-  function save() {
-    try {
-      localStorage.setItem(STORE, JSON.stringify({ format: state.format, rows: state.rows, layouts: state.layouts, bg: state.bg }));
-    } catch (e) { /* 無痕模式之類存不了，就不記 */ }
-  }
-  function widgets() { return state.layouts[state.format]; }
-
-  // ------------------------------------------------------------ 尺寸
-  function geom() {
-    var f = FORMATS[state.format], H = f.h, s = f.safe;
-    var safe = { t: Math.round(H * s[0]), r: Math.round(W * (1 - s[1])), b: Math.round(H * (1 - s[2])), l: Math.round(W * s[3]) };
-    return { H: H, safe: safe, area: { t: safe.t + HEADER, r: safe.r, b: safe.b - FOOTER, l: safe.l } };
-  }
-  // 每種圖表在「基準大小」下畫，放大縮小就是整張等比例縮放，比例不會變
-  function baseSize(kind) {
-    switch (kind) {
-      case "numbers": return [1000, 190];
-      case "years": return [640, 400];
-      case "types": case "cities": return [400, 500];
-      case "map": case "routes": return [380, 520];
-      default: return [400, 86 + state.rows * 50 + 26];      // heard、likes：標題、每首一列、底下留白
-    }
-  }
-  function ratio(kind) { var b = baseSize(kind); return b[0] / b[1]; }
-  function minWidth(kind) { return kind === "numbers" ? 420 : 160; }
-
-  // ------------------------------------------------------------ 期間
-  var thisYear = D.today.slice(0, 4);
-  var years = [];
-  D.shows.forEach(function (s) { var y = s.d.slice(0, 4); if (years.indexOf(y) < 0) years.push(y); });
-  if (years.indexOf(thisYear) < 0) years.push(thisYear);
-  years.sort().reverse();
-
-  function lastDay(ymd) { return new Date(+ymd.slice(0, 4), +ymd.slice(5, 7), 0).getDate(); }
-  function periodLabel(a, b) {
-    var ya = a.slice(0, 4), yb = b.slice(0, 4);
-    if (a.slice(5) === "01-01" && b.slice(5) === "12-31") return ya === yb ? ya : ya + "~" + yb;
-    if (a.slice(8) === "01" && +b.slice(8) === lastDay(b)) {
-      var ma = ya + "/" + a.slice(5, 7), mb = yb + "/" + b.slice(5, 7);
-      return ma === mb ? ma : ma + "~" + mb;
-    }
-    var da = a.replace(/-/g, "/"), db = b.replace(/-/g, "/");
-    return da === db ? da : da + "~" + db;
-  }
-  // 「全部」：第一場那年到最後一場那年（勾了明年的場次的話會到明年）；years 是新到舊
-  function setYear(y) {
-    if (y === "all") { state.from = years[years.length - 1] + "-01-01"; state.to = years[0] + "-12-31"; }
-    else if (y !== "custom") { state.from = y + "-01-01"; state.to = y + "-12-31"; }
-  }
-
-  // ------------------------------------------------------------ 統計
+  // ------------------------------------------------------------ 統計（這一年；聽過的歌只算已經發生的場次，伺服器已經處理）
   var cityById = {};
   D.cities.forEach(function (c) { cityById[c.id] = c; });
+  var PLACE = HomeRoute.MapPlace(D.map, D.cities), NODES = PLACE.nodes;
+  var ROUTE = HomeRoute.Route(D.shows, D.cities);
 
-  function stats() {
-    var shows = D.shows.filter(function (s) { return s.d >= state.from && s.d <= state.to; });
-    var byType = {}, byCity = {}, heard = {}, plays = 0;
-    shows.forEach(function (s) {
+  var S = (function () {
+    var byType = {}, byCity = {}, heard = {}, upcoming = 0;
+    D.shows.forEach(function (s) {
       byType[s.t] = (byType[s.t] || 0) + 1;
       byCity[s.c] = (byCity[s.c] || 0) + 1;
-      s.songs.forEach(function (k) { heard[k] = (heard[k] || 0) + 1; plays++; });
+      if (s.d > D.today) upcoming++;
+      s.songs.forEach(function (k) { heard[k] = (heard[k] || 0) + 1; });
     });
-    var route = HomeRoute.Route(shows, D.cities), dist = state.home ? route.distance(state.home) : null;
-    // 一年以內的期間按月份，跨更久按年份
-    var months = (+state.to.slice(0, 4) - +state.from.slice(0, 4)) * 12 + (+state.to.slice(5, 7) - +state.from.slice(5, 7)) + 1;
     var buckets = [];
-    if (months <= 12) {
-      var crossYear = state.from.slice(0, 4) !== state.to.slice(0, 4);
-      for (var i = 0; i < months; i++) {
-        var y = +state.from.slice(0, 4), m = +state.from.slice(5, 7) + i;
-        y += Math.floor((m - 1) / 12); m = (m - 1) % 12 + 1;
-        var key = y + "-" + (m < 10 ? "0" : "") + m;
-        buckets.push({ key: key, label: (crossYear && (i === 0 || m === 1) ? String(y).slice(2) + "/" + m : T.month.replace("{m}", m)) });
-      }
-    } else {
-      for (var yy = +state.from.slice(0, 4); yy <= +state.to.slice(0, 4); yy++) buckets.push({ key: String(yy), label: String(yy) });
-    }
-    buckets.forEach(function (b) {
-      b.byType = {};
-      b.total = 0;
-      shows.forEach(function (s) {
-        if (s.d.slice(0, b.key.length) === b.key) { b.byType[s.t] = (b.byType[s.t] || 0) + 1; b.total++; }
+    for (var m = 1; m <= 12; m++) {
+      var key = YEAR + "-" + (m < 10 ? "0" : "") + m, b = { key: key, m: m, label: fill(T.month, { m: m }), byType: {}, total: 0 };
+      D.shows.forEach(function (s) {
+        if (s.d.slice(0, 7) === key) { b.byType[s.t] = (b.byType[s.t] || 0) + 1; b.total++; }
       });
-    });
+      buckets.push(b);
+    }
     var heardRows = Object.keys(heard).map(function (k) { return { title: D.titles[k], n: heard[k] }; })
       .sort(function (a, b) { return b.n - a.n; });
-    return {
-      n: shows.length, byType: byType, byCity: byCity, buckets: buckets, monthly: months <= 12,
-      heard: heardRows, songs: heardRows.length, plays: plays, cities: Object.keys(byCity).length,
-      km: dist ? dist.km : null, kmShows: dist ? dist.n : 0, route: route
-    };
+    var types = D.types.filter(function (t) { return byType[t.id]; })
+      .map(function (t) { return { id: t.id, name: t.name, n: byType[t.id] }; })
+      .sort(function (a, b) { return b.n - a.n; });     // 多的在前；一樣多的照後台的排序（D.types 本來就照排序）
+    var cities = D.cities.filter(function (c) { return byCity[c.id]; })
+      .map(function (c) { return { id: c.id, name: c.name, n: byCity[c.id] }; })
+      .sort(function (a, b) { return b.n - a.n; });
+    return { n: D.shows.length, upcoming: upcoming, byType: byType, byCity: byCity, buckets: buckets, monthly: true,
+             heard: heardRows, songs: heardRows.length, cities: Object.keys(byCity).length,
+             typeRows: types, cityRows: cities, route: ROUTE, km: null };
+  })();
+  // 顏色跟著目前的風格（排版前呼叫）
+  function typeRows() { return S.typeRows.map(function (r) { return { name: r.name, n: r.n, color: typeColor(r.id) }; }); }
+  function cityRows() { return S.cityRows.map(function (r, i) { return { id: r.id, name: r.name, n: r.n, color: palColor(i) }; }); }
+  function setHome(ll) {
+    state.home = ll;
+    S.km = ll ? ROUTE.distance(ll).km : null;
   }
 
-  // ------------------------------------------------------------ 畫圖的小工具
-  function font(size, weight) { return (weight || 400) + " " + size + "px " + FONT; }
+  // ================================================================ 分享圖（Canvas）
+  var canvas = document.getElementById("recap-canvas");
+  var ctx = canvas.getContext("2d", { alpha: false });
+  var W = 1080, H = 1920, ROWS = 5;
+  // 四周不放東西：限時動態的上方、下方會被 IG 的頭像、按鈕和回覆欄蓋住
+  var SAFE = { t: Math.round(H * 0.10), r: Math.round(W * 0.94), b: Math.round(H * 0.90), l: Math.round(W * 0.06) };
+  var HEADER = 136, FOOTER = 60, GAP = 20;
+  var AREA = { t: SAFE.t + HEADER, r: SAFE.r, b: SAFE.b - FOOTER, l: SAFE.l };
+
+  function font(size, weight, fam) { return (weight || 400) + " " + size + "px " + (fam || FONT); }
   function rr(x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -174,24 +156,23 @@
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
-  function fit(text, max) {          // 太長就截掉加「…」
-    text = String(text);
-    if (ctx.measureText(text).width <= max) return text;
-    while (text.length > 1 && ctx.measureText(text + "…").width > max) text = text.slice(0, -1);
-    return text + "…";
+  function fit(str, max) {          // 太長就截掉加「…」
+    str = String(str);
+    if (ctx.measureText(str).width <= max) return str;
+    while (str.length > 1 && ctx.measureText(str + "…").width > max) str = str.slice(0, -1);
+    return str + "…";
   }
-  function fitFont(text, size, weight, max, min) {    // 太長就把字縮小（最小 min）
-    for (; size > min; size -= 2) { ctx.font = font(size, weight); if (ctx.measureText(text).width <= max) return size; }
-    ctx.font = font(min, weight);
+  function fitFont(str, size, weight, max, min, fam) {    // 太長就把字縮小（最小 min）
+    for (; size > min; size -= 2) { ctx.font = font(size, weight, fam); if (ctx.measureText(str).width <= max) return size; }
+    ctx.font = font(min, weight, fam);
     return min;
   }
-  function text(str, x, y, size, weight, color, align) {
-    ctx.font = font(size, weight); ctx.fillStyle = color; ctx.textAlign = align || "left"; ctx.textBaseline = "alphabetic";
+  function text(str, x, y, size, weight, color, align, fam) {
+    ctx.font = font(size, weight, fam); ctx.fillStyle = color; ctx.textAlign = align || "left"; ctx.textBaseline = "alphabetic";
     if (C.shadow) { ctx.shadowColor = C.shadow; ctx.shadowBlur = Math.max(4, size / 5); }
     ctx.fillText(str, x, y);
     ctx.shadowBlur = 0; ctx.shadowColor = "transparent";
   }
-  function fmt(n) { return Number(n).toLocaleString(D.lang === "en" ? "en" : "zh-TW"); }
   function card(bw, bh, title) {
     if (!C.clear) {             // 照片模式：透明底、沒有框，圖表直接疊在照片上
       rr(0, 0, bw, bh, 28); ctx.fillStyle = C.card; ctx.fill();
@@ -200,9 +181,7 @@
     if (title) { ctx.font = font(30, 700); text(fit(title, bw - 56), 28, 54, 30, 700, C.text); }
   }
 
-  // ------------------------------------------------------------ 地圖
-  var PLACE = HomeRoute.MapPlace(D.map, D.cities), NODES = PLACE.nodes;
-  // 畫卡片裡的台灣底圖，之後的座標就是地圖座標；畫完要 ctx.restore()
+  // 卡片裡的台灣底圖，之後的座標就是地圖座標；畫完要 ctx.restore()
   function mapBase(bw, bh) {
     var M = D.map, box = [12, 72, bw - 24, bh - 84];
     var k = Math.min(box[2] / M.width, box[3] / M.height);
@@ -223,9 +202,11 @@
   }
   function cityLabel(c) { return D.lang === "en" ? c.name : NODES[c.id].name; }
 
-  // ------------------------------------------------------------ 各種圖表（在基準大小下畫）
+  // 各種圖表都在「基準大小」下畫，排版時整張等比例縮放
+  var BASE = { numbers: [1000, 190], years: [640, 400], types: [400, 500], cities: [400, 500], map: [380, 520],
+               routes: [380, 520], heard: [400, 86 + ROWS * 50 + 26], likes: [400, 86 + ROWS * 50 + 26] };
   var DRAW = {
-    numbers: function (bw, bh, S) {
+    numbers: function (bw, bh) {
       card(bw, bh);
       var tiles = [[S.n, T.n_shows], [S.songs, T.n_songs], [S.cities, T.n_cities]];
       if (S.km !== null) tiles.push([S.km, T.km]);
@@ -233,34 +214,33 @@
       tiles.forEach(function (t, i) {
         var cx = tw * i + tw / 2;
         if (i) { ctx.fillStyle = C.border; ctx.fillRect(tw * i - 1, 40, 2, bh - 80); }
-        var size = fitFont(fmt(t[0]), 76, 700, tw - 40, 36);
-        text(fmt(t[0]), cx, 108, size, 700, C.primary, "center");
+        var size = fitFont(fmt(t[0]), 76, 700, tw - 40, 36, C.num);
+        text(fmt(t[0]), cx, 108, size, 700, C.id === "neon" ? [C.primary, C.a2, C.a3, C.text][i] : C.primary, "center", C.num);
         ctx.font = font(28); text(fit(t[1], tw - 30), cx, 152, 28, 400, C.muted, "center");
       });
     },
 
-    years: function (bw, bh, S) {
-      card(bw, bh, S.monthly ? T.months : T.years);
+    years: function (bw, bh) {
+      card(bw, bh, T.months);
       var B = S.buckets, x0 = 32, x1 = bw - 32, top = 104, base = 300;
       var max = Math.max.apply(null, B.map(function (b) { return b.total; }).concat([1]));
       var slot = (x1 - x0) / B.length, bar = Math.min(slot * 0.64, 70);
-      var every = Math.ceil(B.length / 12);           // 年份太多就隔幾個標一次
       B.forEach(function (b, i) {
         var cx = x0 + slot * (i + 0.5), y = base;
         D.types.forEach(function (t) {
           var n = b.byType[t.id];
           if (!n) return;
           var h = (base - top) * n / max;
-          ctx.fillStyle = t.color;
+          ctx.fillStyle = typeColor(t.id);
           if (C.clear) ctx.fillRect(cx - bar / 2, y - h + 2, bar, Math.max(0, h - 2));     // 色塊之間的縫：照片模式留空
           else { ctx.fillRect(cx - bar / 2, y - h, bar, h); ctx.fillStyle = C.card; ctx.fillRect(cx - bar / 2, y - h, bar, 2); }
           y -= h;
         });
         if (b.total) text(String(b.total), cx, y - 10, 24, 700, C.text, "center");
-        if (i % every === 0) text(b.label, cx, base + 34, B.length > 8 ? 20 : 24, 400, C.muted, "center");
+        text(b.label, cx, base + 34, 20, 400, C.muted, "center");
       });
       ctx.fillStyle = C.border; ctx.fillRect(x0, base, x1 - x0, 2);
-      // 圖例：這段期間有去過的類型
+      // 圖例：這一年有去過的類型
       var used = D.types.filter(function (t) { return S.byType[t.id]; });
       var size = 22, widths;
       for (; size >= 14; size -= 2) {
@@ -270,28 +250,16 @@
       }
       var x = (bw - widths.reduce(function (a, b) { return a + b + 22; }, -22)) / 2;
       used.forEach(function (t, i) {
-        ctx.fillStyle = t.color; ctx.beginPath(); ctx.arc(x + size / 2 - 2, 372 - size / 3, size / 2 - 3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = typeColor(t.id); ctx.beginPath(); ctx.arc(x + size / 2 - 2, 372 - size / 3, size / 2 - 3, 0, Math.PI * 2); ctx.fill();
         text(t.name, x + size + 4, 372, size, 400, C.text);
         x += widths[i] + 22;
       });
     },
 
-    types: function (bw, bh, S) {
-      var rows = D.types.filter(function (t) { return S.byType[t.id]; })
-        .map(function (t) { return { name: t.name, n: S.byType[t.id], color: t.color }; });
-      rows.sort(function (a, b) { return b.n - a.n; });     // 多的在前；一樣多的照後台的排序（D.types 本來就照排序）
-      doughnut(bw, bh, T.types, rows, S.n);
-    },
+    types: function (bw, bh) { doughnut(bw, bh, T.types, typeRows(), S.n); },
+    cities: function (bw, bh) { doughnut(bw, bh, T.cities, cityRows(), S.n); },
 
-    cities: function (bw, bh, S) {
-      var rows = D.cities.filter(function (c) { return S.byCity[c.id]; })
-        .map(function (c) { return { name: c.name, n: S.byCity[c.id] }; });
-      rows.sort(function (a, b) { return b.n - a.n; });     // 多的在前；一樣多的照後台的排序（D.cities 本來就照排序）
-      rows.forEach(function (r, i) { r.color = i < D.colors.length ? D.colors[i] : D.other_color; });
-      doughnut(bw, bh, T.cities, rows, S.n);
-    },
-
-    map: function (bw, bh, S) {
+    map: function (bw, bh) {
       card(bw, bh, T.map);
       mapBase(bw, bh);
       var top = Math.max.apply(null, Object.keys(S.byCity).map(function (id) { return S.byCity[id]; }).concat([1]));
@@ -310,17 +278,14 @@
       ctx.restore();
     },
 
-    routes: function (bw, bh, S) {
+    routes: function (bw, bh) {
       card(bw, bh, T.routes);
-      if (S.km !== null) text(T.km_short.replace("{km}", fmt(S.km)), bw - 28, 54, 26, 700, C.primary, "right");
+      if (S.km !== null) text(fill(T.km_short, { km: fmt(S.km) }), bw - 28, 54, 26, 700, C.primary, "right");
       mapBase(bw, bh);
-      var home = state.home && PLACE.home(state.home);
-      var used = {};
-      D.cities.forEach(function (c) {         // 有去過的框（金門、連江、海外）才畫出來
-        if (NODES[c.id].inset && S.byCity[c.id]) used[c.id] = true;
-      });
-      Object.keys(used).forEach(function (id) {
+      var home = PLACE.home(state.home);
+      Object.keys(S.byCity).forEach(function (id) {         // 有去過的框（金門、連江、海外）才畫出來
         var node = NODES[id];
+        if (!node.inset) return;
         insetBox(node);
         mapLabel(cityLabel(cityById[id]), node.x, node.inset[1] + 12, "center", false, C.muted);
       });
@@ -328,7 +293,6 @@
       S.route.trips.forEach(function (day) {
         var stops = day.map(function (s) { return PLACE.stop(s, S.route.where(s)); });
         dots = dots.concat(stops);
-        if (!home) return;
         HomeRoute.legs(home, stops).forEach(function (l) {
           ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.quadraticCurveTo(l.c.x, l.c.y, l.b.x, l.b.y);
           ctx.setLineDash(l.a.far || l.b.far ? [4, 3] : []);        // 海外畫虛線
@@ -340,27 +304,16 @@
         ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
         ctx.fillStyle = C.primary; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = C.ring; ctx.stroke();
       });
-      if (home) {
-        if (home.abroad) insetBox(home);           // 住海外：右下角一個框，「家」寫在框的上緣
-        ctx.beginPath(); ctx.arc(home.x, home.y, 6, 0, Math.PI * 2);
-        ctx.fillStyle = C.home; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.ring; ctx.stroke();
-        if (home.abroad) mapLabel(T.home, home.x, home.inset[1] + 12, "center", true, C.home);
-        else mapLabel(T.home, home.x + 9, home.y + 5, "left", true, C.home);
-      }
+      if (home.abroad) insetBox(home);           // 住海外：右下角一個框，「家」寫在框的上緣
+      ctx.beginPath(); ctx.arc(home.x, home.y, 6, 0, Math.PI * 2);
+      ctx.fillStyle = C.home; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.ring; ctx.stroke();
+      if (home.abroad) mapLabel(T.home, home.x, home.inset[1] + 12, "center", true, C.home);
+      else mapLabel(T.home, home.x + 9, home.y + 5, "left", true, C.home);
       ctx.restore();
-      if (!home) {
-        ctx.font = font(20);         // 標題下面、地圖左上角是海，放提示不會壓到東西
-        text(fit(T.routes_need_home, bw - 56), 28, 92, 20, 400, C.muted);
-      }
     },
 
-    heard: function (bw, bh, S) {
-      songList(bw, bh, T.heard, S.heard.slice(0, state.rows), S.heard.length ? S.heard[0].n : 1);
-    },
-
-    likes: function (bw, bh) {
-      songList(bw, bh, T.likes, D.likes.slice(0, state.rows).map(function (t) { return { title: t }; }));
-    }
+    heard: function (bw, bh) { songList(bw, bh, T.heard, S.heard.slice(0, ROWS), S.heard.length ? S.heard[0].n : 1); },
+    likes: function (bw, bh) { songList(bw, bh, T.likes, D.likes.slice(0, ROWS).map(function (t) { return { title: t }; })); }
   };
 
   function doughnut(bw, bh, title, rows, total) {
@@ -369,7 +322,6 @@
     function ring(from, to) {            // 環的一段（中間是空的，照片模式才透得過去）
       ctx.beginPath(); ctx.arc(cx, cy, r, from, to); ctx.arc(cx, cy, ri, to, from, true); ctx.closePath();
     }
-    if (!total) { ring(0, Math.PI * 2); ctx.fillStyle = C.zero; ctx.fill(); }
     var gap = C.clear && rows.length > 1 ? 0.025 : 0;
     rows.forEach(function (row) {       // 從 12 點鐘順時針，多的在前
       var b = a + Math.PI * 2 * row.n / total;
@@ -378,12 +330,9 @@
       if (!C.clear) { ctx.lineWidth = 3; ctx.strokeStyle = C.card; ctx.stroke(); }
       a = b;
     });
-    text(String(total), cx, cy + 12, 56, 700, C.text, "center");
+    text(String(total), cx, cy + 12, 56, 700, C.text, "center", C.num);
     text(T.shows, cx, cy + 44, 22, 400, C.muted, "center");
-    // 圖例：前三名，其餘併成「其他」
-    var shown = rows.length > 4 ? rows.slice(0, 3).concat([{ name: T.other, color: D.other_color,
-      n: rows.slice(3).reduce(function (s, x) { return s + x.n; }, 0) }]) : rows;
-    shown.forEach(function (row, i) {
+    legendRows(rows).forEach(function (row, i) {
       var y = 364 + i * 34;
       ctx.fillStyle = row.color; ctx.beginPath(); ctx.arc(40, y - 8, 8, 0, Math.PI * 2); ctx.fill();
       var right = row.n + " (" + Math.round(row.n / total * 100) + "%)";
@@ -394,17 +343,21 @@
       text(fit(row.name, bw - 28 - rw - 16 - 58), 58, y, 24, 400, C.text);
     });
   }
+  // 圖例：前三名，其餘併成「其他」
+  function legendRows(rows) {
+    return rows.length > 4 ? rows.slice(0, 3).concat([{ name: T.other, color: C.other,
+      n: rows.slice(3).reduce(function (s, x) { return s + x.n; }, 0) }]) : rows;
+  }
 
   function songList(bw, bh, title, rows, max) {
     card(bw, bh, title);
     var pad = 36, x = pad + 30, w = bw - x - pad;          // 左右留白；曲名從編號右邊開始
-    if (!rows.length) { text(T.none, pad, 120, 22, 400, C.muted); return; }
     rows.forEach(function (row, i) {
       var y = 86 + i * 50;
       text(String(i + 1), pad + 8, y + 28, 20, 700, C.muted, "center");
       var right = 0;
       if (row.n) {
-        var cnt = row.n + " " + T.times;
+        var cnt = times(row.n);
         ctx.font = font(20, 700); right = ctx.measureText(cnt).width + 14;
         text(cnt, bw - pad, y + 28, 20, 700, C.primary, "right");
         ctx.fillStyle = C.track; rr(x, y + 37, w, 5, 2.5); ctx.fill();
@@ -415,74 +368,11 @@
     });
   }
 
-  // ------------------------------------------------------------ 整張圖
-  var logo = null;
-  if (D.logo) {
-    var img = new Image();
-    img.onload = function () { logo = img; schedule(); };
-    img.src = D.logo;
-  }
-  function chosenName() {
-    var r = document.querySelector('input[name="recap-name"]:checked');
-    return r ? D.names[r.value] : (D.names.nickname || D.names.google);
-  }
-
-  function render() {
-    var g = geom(), H = g.H, s = g.safe, S = stats();
-    if (canvas.height !== H) canvas.height = H;
-    applyTheme();
-    if (photoMode()) {
-      // 照片填滿整張（多的裁掉、置中）；「淡化」是整張照片蓋一層跟字相反的顏色，字比較清楚
-      var k = Math.max(W / photo.width, H / photo.height), pw = photo.width * k, ph = photo.height * k;
-      ctx.drawImage(photo, (W - pw) / 2, (H - ph) / 2, pw, ph);
-      if (state.bg.veil) {
-        ctx.fillStyle = state.bg.tone === "light" ? "rgba(0, 0, 0, " + state.bg.veil / 100 + ")" : "rgba(255, 255, 255, " + state.bg.veil / 100 + ")";
-        ctx.fillRect(0, 0, W, H);
-      }
-    } else {
-      var bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, C.bg1); bg.addColorStop(0.6, C.bg2); bg.addColorStop(1, C.bg2);
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-    }
-
-    // 標題：Logo、「XXX的163braces回顧」、期間
-    var x = s.l, maxW = s.r - s.l;
-    if (logo) {
-      var lh = 104, lw = Math.min(lh * logo.width / logo.height, 220);
-      lh = lw * logo.height / logo.width;
-      ctx.drawImage(logo, x, s.t + (104 - lh) / 2, lw, lh);
-      x += lw + 24; maxW -= lw + 24;
-    }
-    var title = T.title.replace("{name}", chosenName());
-    var size = fitFont(title, 60, 700, maxW, 30), mid = x + maxW / 2;        // 標題、期間都置中在 Logo 右邊的文字區
-    text(title, mid, s.t + 58, size, 700, C.text, "center");
-    text(periodLabel(state.from, state.to), mid, s.t + 108, 40, 700, C.primary, "center");
-
-    widgets().forEach(function (wd) {
-      var b = baseSize(wd.kind), k = wd.w / b[0];
-      ctx.save(); ctx.translate(wd.x, wd.y); ctx.scale(k, k);
-      DRAW[wd.kind](b[0], b[1], S);
-      ctx.restore();
-    });
-
-    text(T.footer, W / 2, s.b - 16, 28, 400, C.muted, "center");
-    updateInfo(S);
-  }
-  var pending = false;
-  function schedule() {
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(function () { pending = false; render(); });
-  }
-
-  // ------------------------------------------------------------ 自動排列
-  // 照順序把圖表排成幾列，每列等高、剛好填滿寬度（放不下就整體縮小）。試過所有分列方式，
+  // 排版：照順序把圖表排成幾列，每列等高、剛好填滿寬度（放不下就整體縮小）。試過所有分列方式，
   // 挑「最小的那張圖」縮放比例最大的，也就是整張圖裡最小的字最大
-  function autoLayout() {
-    var g = geom(), A = g.area, AW = A.r - A.l, AH = A.b - A.t;
-    var kinds = KINDS.filter(function (k) { return widgets().some(function (w) { return w.kind === k; }); });
-    if (!kinds.length) return;
-    var ratios = kinds.map(ratio), n = kinds.length, best = null;
+  function layout(kinds) {
+    var AW = AREA.r - AREA.l, AH = AREA.b - AREA.t;
+    var ratios = kinds.map(function (k) { return BASE[k][0] / BASE[k][1]; }), n = kinds.length, best = null;
     for (var mask = 0; mask < (1 << (n - 1)); mask++) {
       var rows = [[0]];
       for (var i = 1; i < n; i++) {
@@ -493,16 +383,16 @@
       });
       var total = hs.reduce(function (a, b) { return a + b; }, 0) + GAP * (rows.length - 1);
       var smallest = Math.min.apply(null, rows.map(function (r, ri) {     // 這一列裡最小的縮放比例＝列高 ÷ 基準高
-        return Math.min.apply(null, r.map(function (j) { return hs[ri] / baseSize(kinds[j])[1]; }));
+        return Math.min.apply(null, r.map(function (j) { return hs[ri] / BASE[kinds[j]][1]; }));
       }));
       var score = smallest * Math.min(1, AH / total);
       if (!best || score > best.score + 1e-6 || (Math.abs(score - best.score) <= 1e-6 && total > best.total)) {
         best = { rows: rows, hs: hs, total: total, score: score };
       }
     }
-    var k = Math.min(1, AH / best.total), y = A.t + (AH - best.total * k) / 2, out = [];
+    var k = Math.min(1, AH / best.total), y = AREA.t + (AH - best.total * k) / 2, out = [];
     best.rows.forEach(function (r, ri) {
-      var h = best.hs[ri] * k, x = A.l + (AW - AW * k) / 2;
+      var h = best.hs[ri] * k, x = AREA.l + (AW - AW * k) / 2;
       r.forEach(function (j) {
         var w = h * ratios[j];
         out.push({ kind: kinds[j], x: x, y: y, w: w });
@@ -510,138 +400,162 @@
       });
       y += h + GAP * k;
     });
-    state.layouts[state.format] = out;
+    return out;
+  }
+  // 分享圖放哪些圖表：跟回顧的內容一樣。有住的地方就畫路線，沒有就畫去過的縣市；沒有的東西就不放
+  function imageKinds() {
+    return ["years", "types", "cities", state.home ? "routes" : "map"]
+      .concat(S.heard.length ? ["heard"] : [], D.likes.length ? ["likes"] : [], ["numbers"]);
   }
 
-  function clamp(wd) {
-    var A = geom().area, r = ratio(wd.kind);
-    wd.w = Math.max(Math.min(minWidth(wd.kind), A.r - A.l), Math.min(wd.w, A.r - A.l, (A.b - A.t) * r));
-    wd.x = Math.min(Math.max(wd.x, A.l), A.r - wd.w);
-    wd.y = Math.min(Math.max(wd.y, A.t), A.b - wd.w / r);
+  var logo = null;
+  if (D.logo) {
+    var logoImg = new Image();
+    logoImg.onload = function () { logo = logoImg; schedule(); };
+    logoImg.src = D.logo;
   }
 
-  // ------------------------------------------------------------ 編輯：拖曳、縮放、拿掉
-  function pct(v, of) { return (v / of * 100) + "%"; }
-  function place(el, wd) {
-    var H = geom().H;
-    el.style.left = pct(wd.x, W); el.style.top = pct(wd.y, H);
-    el.style.width = pct(wd.w, W); el.style.height = pct(wd.w / ratio(wd.kind), H);
-  }
-  function buildFrames() {
-    frames.innerHTML = "";
-    widgets().forEach(function (wd, i) {
-      var el = document.createElement("div");
-      el.className = "recap-frame";
-      el.dataset.i = i;
-      el.innerHTML = '<button type="button" class="recap-x" aria-label="×">×</button><span class="recap-handle"></span>';
-      el.querySelector(".recap-x").setAttribute("aria-label", T[wd.kind] + " ×");
-      place(el, wd);
-      frames.appendChild(el);
-    });
-    var H = geom().H, s = geom().safe;
-    guides.innerHTML = [[0, 0, W, s.t], [0, s.b, W, H - s.b], [0, s.t, s.l, s.b - s.t], [s.r, s.t, W - s.r, s.b - s.t]]
-      .filter(function (b) { return b[2] > 0 && b[3] > 0; })
-      .map(function (b) {
-        return '<span style="left:' + pct(b[0], W) + ";top:" + pct(b[1], H) + ";width:" + pct(b[2], W) + ";height:" + pct(b[3], H) + '"></span>';
-      }).join("");
-    stage.classList.toggle("square", state.format === "square");
-    document.querySelector(".recap-safe-hint").hidden = state.format === "square";
-    document.querySelectorAll("#recap-kinds input").forEach(function (cb) {
-      cb.checked = widgets().some(function (w) { return w.kind === cb.value; });
-    });
-  }
-
-  frames.addEventListener("click", function (e) {
-    var x = e.target.closest(".recap-x");
-    if (!x) return;
-    widgets().splice(+x.parentNode.dataset.i, 1);
-    save(); buildFrames(); schedule();
-  });
-  frames.addEventListener("pointerdown", function (e) {
-    var el = e.target.closest(".recap-frame");
-    if (!el || e.target.closest(".recap-x")) return;
-    var wd = widgets()[+el.dataset.i], A = geom().area, r = ratio(wd.kind);
-    var k = W / stage.clientWidth, resize = !!e.target.closest(".recap-handle");
-    var sx = e.clientX, sy = e.clientY, ox = wd.x, oy = wd.y, ow = wd.w;
-    e.preventDefault();
-    el.setPointerCapture(e.pointerId);
-    el.classList.add("active");
-    function move(ev) {
-      var dx = (ev.clientX - sx) * k, dy = (ev.clientY - sy) * k;
-      if (resize) {     // 往右或往下拉都可以，看哪個方向拉得多；右下角不超出可以放的範圍
-        wd.w = ow + (Math.abs(dx) > Math.abs(dy * r) ? dx : dy * r);
-        wd.w = Math.min(wd.w, A.r - wd.x, (A.b - wd.y) * r);
-      } else { wd.x = ox + dx; wd.y = oy + dy; }
-      clamp(wd); place(el, wd); schedule();
+  function render(id) {
+    applyTheme(id);
+    if (photoMode()) {
+      // 照片填滿整張（多的裁掉、置中）；「淡化」是整張照片蓋一層跟字相反的顏色，字比較清楚
+      var k = Math.max(W / photo.width, H / photo.height), pw = photo.width * k, ph = photo.height * k;
+      ctx.drawImage(photo, (W - pw) / 2, (H - ph) / 2, pw, ph);
+      if (state.bg.veil) {
+        ctx.fillStyle = state.bg.tone === "light" ? "rgba(0, 0, 0, " + state.bg.veil / 100 + ")" : "rgba(255, 255, 255, " + state.bg.veil / 100 + ")";
+        ctx.fillRect(0, 0, W, H);
+      }
+    } else drawBg();
+    // 標題：Logo、「XXX的163braces回顧」、年份
+    var x = SAFE.l, maxW = SAFE.r - SAFE.l;
+    if (logo) {
+      var lh = 104, lw = Math.min(lh * logo.width / logo.height, 220);
+      lh = lw * logo.height / logo.width;
+      ctx.drawImage(logo, x, SAFE.t + (104 - lh) / 2, lw, lh);
+      x += lw + 24; maxW -= lw + 24;
     }
-    function up() {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
-      el.classList.remove("active");
-      save();
+    var title = fill(T.title, { name: D.name });
+    var size = fitFont(title, 60, 700, maxW, 30), mid = x + maxW / 2;        // 標題、年份都置中在 Logo 右邊的文字區
+    var ink = C.text;
+    if (C.id === "neon" && !C.clear) {       // 霓虹：標題是紫、橘、綠的漸層字
+      ctx.font = font(size, 700);
+      var tw = ctx.measureText(title).width, g = ctx.createLinearGradient(mid - tw / 2, 0, mid + tw / 2, 0);
+      g.addColorStop(0, C.primary); g.addColorStop(0.55, C.a3); g.addColorStop(1, C.a2);
+      ink = g;
     }
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-  });
-
-  // ------------------------------------------------------------ 左邊的選項
-  var kindsBox = document.getElementById("recap-kinds");
-  kindsBox.innerHTML = KINDS.map(function (k) {
-    return '<label class="check-row"><input type="checkbox" value="' + k + '"> ' + T[k] + "</label>";
-  }).join("");
-  kindsBox.addEventListener("change", function (e) {
-    var k = e.target.value, list = widgets();
-    if (e.target.checked) {    // 新加的放在可放範圍的正中間，大小約一半寬
-      var A = geom().area, wd = { kind: k, w: Math.max(minWidth(k), (A.r - A.l) * (k === "numbers" ? 1 : 0.45)) };
-      wd.x = (A.l + A.r - wd.w) / 2; wd.y = (A.t + A.b - wd.w / ratio(k)) / 2;
-      clamp(wd); list.push(wd);
+    text(title, mid, SAFE.t + 58, size, 700, ink, "center");
+    text(YEAR, mid, SAFE.t + 112, 44, 700, C.id === "neon" ? C.a2 : C.primary, "center", C.num);
+    layout(imageKinds()).forEach(function (wd) {
+      var b = BASE[wd.kind], k = wd.w / b[0];
+      ctx.save(); ctx.translate(wd.x, wd.y); ctx.scale(k, k);
+      DRAW[wd.kind](b[0], b[1]);
+      ctx.restore();
+    });
+    text(T.footer, W / 2, SAFE.b - 16, 28, 400, C.muted, "center");
+    kmOut.textContent = S.km === null ? "" : fill(T.km_note, { km: fmt(S.km) });
+  }
+  // 風格的縮圖：每種風格各畫一次整張，縮小貼到按鈕裡；最後畫回目前選的。改了設定之後稍等一下才重畫（比較省）
+  var thumbTimer = 0;
+  function drawThumbs() {
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(function () {
+      themeBox.querySelectorAll("canvas").forEach(function (tc) {
+        render(tc.dataset.theme);
+        tc.getContext("2d").drawImage(canvas, 0, 0, tc.width, tc.height);
+      });
+      render();
+    }, 250);
+  }
+  // 背景：網站版是主色淡到灰白的漸層；其他風格是底色。裝飾只畫在上下會被 IG 蓋住的地方（圓環），或整張淡淡的光暈（霓虹）
+  function drawBg() {
+    if (C.id === "site") {
+      var bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, C.bg1); bg.addColorStop(0.6, C.bg); bg.addColorStop(1, C.bg);
+      ctx.fillStyle = bg;
+    } else if (C.id === "neon") {
+      var rg = ctx.createRadialGradient(W / 2, 0, 0, W / 2, 0, H * 0.75);
+      rg.addColorStop(0, C.th.bg2); rg.addColorStop(1, C.bg);
+      ctx.fillStyle = rg;
+    } else ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+    if (C.th.deco === "orbs") {
+      [[180, 420, 620, C.primary, 0.42], [960, 1050, 560, C.a3, 0.3], [260, 1800, 560, C.a2, 0.26]].forEach(function (o) {
+        var g = ctx.createRadialGradient(o[0], o[1], 0, o[0], o[1], o[2]), c = rgbOf(o[3]);
+        g.addColorStop(0, rgba(c, o[4])); g.addColorStop(1, rgba(c, 0));
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      });
     } else {
-      state.layouts[state.format] = list.filter(function (w) { return w.kind !== k; });
+      ctx.strokeStyle = C.primary;
+      ctx.globalAlpha = C.dark ? 0.9 : 0.75; ctx.lineWidth = 18;
+      ctx.beginPath(); ctx.arc(W + 30, -30, 210, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 0.35; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(W + 30, -30, 160, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(-40, H + 40, 230, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
     }
-    save(); buildFrames(); schedule();
-  });
-  document.getElementById("recap-auto").addEventListener("click", function () {
-    autoLayout(); save(); buildFrames(); schedule();
-  });
-  var rowsSel = document.getElementById("recap-rows");
-  rowsSel.value = String(state.rows);
-  rowsSel.addEventListener("change", function () {
-    state.rows = +rowsSel.value;
-    ["story", "square"].forEach(function (f) {
-      var keep = state.format;
-      state.format = f;
-      (state.layouts[f] || []).forEach(clamp);
-      state.format = keep;
-    });
-    save(); buildFrames(); schedule();
-  });
-  document.querySelectorAll('input[name="recap-format"]').forEach(function (r) {
-    r.checked = r.value === state.format;
-    r.addEventListener("change", function () {
-      state.format = r.value;
-      if (!widgets()) { state.layouts[state.format] = KINDS.map(function (k) { return { kind: k, x: 0, y: 0, w: 0 }; }); autoLayout(); }
-      save(); buildFrames(); schedule();
-    });
-  });
-  document.querySelectorAll('input[name="recap-name"]').forEach(function (r) { r.addEventListener("change", schedule); });
+  }
 
-  // 背景與顏色
+  var pending = false;
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; render(); drawThumbs(); if (story.open) story.retheme(); });
+  }
+
+  // 存圖：手機用分享選單（可以直接「儲存影像」到相簿）；電腦選資料夾；都不支援就照瀏覽器的下載設定
+  var fileName = T.file + "-" + YEAR + ".jpg";
+  function saveImage(done) {
+    render();
+    canvas.toBlob(function (blob) {
+      function plain() {
+        var a = document.createElement("a"), url = URL.createObjectURL(blob);
+        a.href = url; a.download = fileName;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      }
+      function finish(p) { (p || Promise.resolve()).then(done, done); }
+      var file = window.File && new File([blob], fileName, { type: "image/jpeg" });
+      var touch = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+      if (touch && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        return finish(navigator.share({ files: [file] }).catch(function (e) { if (e.name !== "AbortError") plain(); }));
+      }
+      if (window.showSaveFilePicker) {
+        return finish(window.showSaveFilePicker({ suggestedName: fileName, types: [{ description: "JPEG", accept: { "image/jpeg": [".jpg"] } }] })
+          .then(function (h) { return h.createWritable().then(function (w) { return w.write(blob).then(function () { return w.close(); }); }); })
+          .catch(function (e) { if (e.name !== "AbortError") plain(); }));
+      }
+      plain(); finish();
+    }, "image/jpeg", 0.92);
+  }
+
+  // ================================================================ 頁面上的設定
   var bgBox = document.getElementById("recap-bg"), swatches = document.getElementById("recap-swatches");
-  var colorIn = document.getElementById("recap-color"), photoIn = document.getElementById("recap-photo");
-  var photoOpts = document.getElementById("recap-photo-opts"), photoNote = document.getElementById("recap-photo-note");
-  var veilIn = document.getElementById("recap-veil"), names = T.color_names.split(",");
+  var photoIn = document.getElementById("recap-photo"), photoOpts = document.getElementById("recap-photo-opts");
+  var photoNote = document.getElementById("recap-photo-note"), veilIn = document.getElementById("recap-veil");
+  var kmOut = document.getElementById("recap-km"), names = T.color_names.split(",");
+  var themeBox = document.getElementById("recap-themes"), colorBox = document.getElementById("recap-color-box");
+  themeBox.innerHTML = THEME_IDS.map(function (id) {
+    return '<button type="button" class="recap-theme" role="radio" data-theme="' + id + '"><canvas width="135" height="240" data-theme="' + id +
+      '"></canvas><span>' + esc(T["theme_" + id]) + "</span></button>";
+  }).join("");
+  themeBox.addEventListener("click", function (e) {
+    var b = e.target.closest(".recap-theme");
+    if (b) { state.theme = b.dataset.theme; bgChanged(); }
+  });
   swatches.innerHTML = COLORS.map(function (c, i) {
-    return '<button type="button" class="recap-swatch" role="radio" data-color="' + c + '" style="background:' + c + '" aria-label="' + (names[i] || c) + '"></button>';
+    return '<button type="button" class="recap-swatch" role="radio" data-color="' + c + '" style="background:' + c + '" aria-label="' + esc(names[i] || c) + '"></button>';
   }).join("");
   function syncBg() {
     bgBox.querySelectorAll('input[name="recap-bg"]').forEach(function (r) { r.checked = r.value === state.bg.mode; });
     bgBox.querySelectorAll('input[name="recap-tone"]').forEach(function (r) { r.checked = r.value === state.bg.tone; });
     swatches.querySelectorAll(".recap-swatch").forEach(function (b) {
-      b.setAttribute("aria-checked", b.dataset.color.toLowerCase() === state.bg.color.toLowerCase() ? "true" : "false");
+      b.setAttribute("aria-checked", b.dataset.color === state.bg.color ? "true" : "false");
     });
-    colorIn.value = state.bg.color; veilIn.value = state.bg.veil;
+    veilIn.value = state.bg.veil;
+    themeBox.querySelectorAll(".recap-theme").forEach(function (b) {
+      b.setAttribute("aria-checked", b.dataset.theme === state.theme ? "true" : "false");
+    });
+    colorBox.hidden = state.theme !== "site";
     photoOpts.hidden = state.bg.mode !== "photo";
     photoNote.textContent = state.bg.mode === "photo" && !photo ? T.photo_need : "";
   }
@@ -650,17 +564,15 @@
     var t = e.target;
     if (t.name === "recap-bg") state.bg.mode = t.value;
     else if (t.name === "recap-tone") state.bg.tone = t.value;
-    else if (t === colorIn) state.bg.color = colorIn.value;
     else return;
     bgChanged();
   });
-  colorIn.addEventListener("input", function () { state.bg.color = colorIn.value; bgChanged(); });
   veilIn.addEventListener("input", function () { state.bg.veil = +veilIn.value; bgChanged(); });
   swatches.addEventListener("click", function (e) {
     var b = e.target.closest(".recap-swatch");
     if (b) { state.bg.color = b.dataset.color; bgChanged(); }
   });
-  // 選照片：在瀏覽器裡讀進來、縮到最長邊 2400（每次重畫才快），看整體亮暗自動選白字或黑字。不會上傳
+  // 選照片：在瀏覽器裡讀進來、縮到最長邊 2400，看整體亮暗自動選白字或黑字。不會上傳
   photoIn.addEventListener("change", function () {
     var file = photoIn.files[0];
     if (!file) return;
@@ -676,6 +588,7 @@
       var px = tc.getImageData(0, 0, 24, 24).data, sum = 0;
       for (var i = 0; i < px.length; i += 4) sum += luma([px[i], px[i + 1], px[i + 2]]);
       photo = c;
+      photoUrl = c.toDataURL("image/jpeg", 0.85);
       state.bg.mode = "photo";
       state.bg.tone = sum / (px.length / 4) < 0.55 ? "light" : "dark";
       bgChanged();
@@ -685,81 +598,355 @@
   });
   syncBg();
 
-  // 期間
-  var yearSel = document.getElementById("recap-year"), fromIn = document.getElementById("recap-from"), toIn = document.getElementById("recap-to");
-  yearSel.innerHTML = ['<option value="all">' + T.all + "</option>"].concat(years.map(function (y) {
-    return '<option value="' + y + '">' + y + "</option>";
-  }), ['<option value="custom">' + T.custom + "</option>"]).join("");
-  function syncPeriod() {
-    fromIn.value = state.from; toIn.value = state.to;
-    var y = state.from.slice(0, 4);
-    yearSel.value = state.from === y + "-01-01" && state.to === y + "-12-31" ? y
-      : state.from === years[years.length - 1] + "-01-01" && state.to === years[0] + "-12-31" ? "all" : "custom";
-  }
-  yearSel.addEventListener("change", function () { setYear(yearSel.value); syncPeriod(); schedule(); });
-  [fromIn, toIn].forEach(function (inp) {
-    inp.addEventListener("change", function () {
-      if (!fromIn.value || !toIn.value) return;
-      state.from = fromIn.value < toIn.value ? fromIn.value : toIn.value;
-      state.to = fromIn.value < toIn.value ? toIn.value : fromIn.value;
-      syncPeriod(); schedule();
-    });
-  });
-  // 預設：今年；今年還沒去過的話用最近去過的那一年
-  var lastShowYear = D.shows.length ? D.shows[D.shows.length - 1].d.slice(0, 4) : thisYear;
-  setYear(D.shows.some(function (s) { return s.d.slice(0, 4) === thisYear; }) ? thisYear : lastShowYear);
-  syncPeriod();
-
-  var periodOut = document.getElementById("recap-period-label"), periodN = document.getElementById("recap-period-n");
-  var kmOut = document.getElementById("recap-km");
-  function updateInfo(S) {
-    periodOut.textContent = periodLabel(state.from, state.to);
-    periodN.textContent = T.shows_n.replace("{n}", S.n);
-    kmOut.textContent = S.km === null ? "" : T.km_note.replace("{km}", fmt(S.km)).replace("{n}", S.kmShows);
-  }
-
   // 住的行政區（清單另外載入，記在這台裝置；跟「我的足跡」共用）
   HomeRoute.picker({
     county: document.getElementById("recap-county"), town: document.getElementById("recap-town"), custom: document.getElementById("recap-custom"), resolve: "/api/me/maplink",
     url: D.districts, lang: D.lang, saved: D.home_saved, remember: document.getElementById("recap-remember"),
-    onChange: function (ll) { state.home = ll; schedule(); }
+    onChange: function (ll) { setHome(ll); schedule(); }
   });
 
-  // ------------------------------------------------------------ 輸出
-  var result = document.getElementById("recap-result"), resultImg = document.getElementById("recap-img");
-  var blob = null;
-  document.getElementById("recap-export").addEventListener("click", function () {
-    render();
-    canvas.toBlob(function (b) {
-      blob = b;
-      if (resultImg.src) URL.revokeObjectURL(resultImg.src);
-      resultImg.src = URL.createObjectURL(b);
-      result.hidden = false;
-      result.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, "image/jpeg", 0.92);
+  var downloadBtn = document.getElementById("recap-download");
+  downloadBtn.addEventListener("click", function () {
+    downloadBtn.disabled = true;
+    saveImage(function () { downloadBtn.disabled = false; });
   });
-  document.getElementById("recap-download").addEventListener("click", function () {
-    if (!blob) return;
-    var name = T.file + "-" + periodLabel(state.from, state.to).replace(/[\/~]/g, "-") + ".jpg";
-    function plain() {           // 不支援選資料夾的瀏覽器：照瀏覽器的下載設定存
-      var a = document.createElement("a");
-      a.href = resultImg.src; a.download = name;
-      document.body.appendChild(a); a.click(); a.remove();
+
+  // ================================================================ 回顧（限動）
+  var DUR = [4.5, 6.5, 6.5, 7, 7, 6];        // 每頁停幾秒；最後一頁進度條填滿後停住，不自動關掉
+  var LAST = DUR.length - 1, TAP_ZONE = 0.32, HOLD_MS = 180, SWIPE_PX = 45;
+  var playBtn = document.getElementById("recap-play");
+
+  var story = (function () {
+    var root, cardEl, stage, bars, pausedEl, idx = 0, elapsed = 0, holding = false, saving = false, raf = 0, last = 0;
+    var gesture = null, shotUrl = "", prevOverflow = "";
+    var api = { open: false, retheme: retheme };
+
+    function build() {
+      root = document.createElement("div");
+      root.className = "rs-root";
+      root.hidden = true;
+      root.setAttribute("role", "dialog");
+      root.setAttribute("aria-modal", "true");
+      root.setAttribute("aria-label", T.dialog);
+      root.innerHTML = '<div class="rs-backdrop"></div><div class="rs-card" tabindex="-1"><div class="rs-photo"></div>' +
+        '<div class="rs-progress">' + DUR.map(function () { return "<span><i></i></span>"; }).join("") + "</div>" +
+        '<div class="rs-top"><span class="rs-topbrand">163braces · ' + YEAR + '</span><span class="rs-paused" hidden>' + esc(T.paused) + "</span>" +
+        '<button type="button" class="rs-x" aria-label="' + esc(T.close) + '">×</button></div><div class="rs-stage" aria-live="polite"></div></div>';
+      document.body.appendChild(root);
+      cardEl = root.querySelector(".rs-card");
+      stage = root.querySelector(".rs-stage");
+      bars = [].slice.call(root.querySelectorAll(".rs-progress i"));
+      pausedEl = root.querySelector(".rs-paused");
+      root.querySelector(".rs-backdrop").addEventListener("click", close);
+      root.querySelector(".rs-x").addEventListener("click", close);
+      cardEl.addEventListener("pointerdown", down);
+      cardEl.addEventListener("pointerup", function (e) { up(e, false); });
+      cardEl.addEventListener("pointercancel", function (e) { up(e, true); });
+      cardEl.addEventListener("contextmenu", function (e) { if (!e.target.closest(".rs-shot")) e.preventDefault(); });
+      stage.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-act]");
+        if (!b) return;
+        if (b.dataset.act === "next") go(1);
+        else if (b.dataset.act === "replay") show(0, -1);
+        else if (b.dataset.act === "save") {
+          b.disabled = true; b.textContent = T.making; saving = true;
+          saveImage(function () { b.disabled = false; b.textContent = T.save; saving = false; });
+        }
+      });
     }
-    if (!window.showSaveFilePicker) return plain();
-    window.showSaveFilePicker({ suggestedName: name, types: [{ description: "JPEG", accept: { "image/jpeg": [".jpg"] } }] })
-      .then(function (h) { return h.createWritable().then(function (w) { return w.write(blob).then(function () { return w.close(); }); }); })
-      .catch(function (e) { if (e.name !== "AbortError") plain(); });
+
+    // 風格、主色、背景跟著頁面上的設定（CSS 變數；各風格的裝飾在 site.css 的 [data-theme]）
+    function retheme() {
+      if (!cardEl) return;
+      applyTheme();
+      var photoOn = photoMode(), st = cardEl.style, light = state.bg.tone === "light";
+      var bg = C.id === "site" ? "linear-gradient(180deg, " + C.bg1 + " 0%, " + C.bg + " 60%)"
+             : C.id === "neon" ? "radial-gradient(120% 70% at 50% 0%, " + C.th.bg2 + ", " + C.bg + " 60%)" : C.bg;
+      var vars = { "--rs-bg": photoOn ? "#111418" : bg, "--rs-a": C.primary, "--rs-a2": C.a2, "--rs-a3": C.a3, "--rs-ink": C.text,
+                   "--rs-dim": C.muted, "--rs-block": C.block, "--rs-line": C.border, "--rs-track": C.track, "--rs-land": C.land,
+                   "--rs-land-line": C.landLine, "--rs-ring": C.ring, "--rs-halo": C.halo, "--rs-shadow": C.shadow || "transparent",
+                   "--rs-num": C.num };
+      Object.keys(vars).forEach(function (k) { st.setProperty(k, vars[k]); });
+      cardEl.dataset.theme = C.id;
+      cardEl.classList.toggle("is-photo", photoOn);
+      cardEl.classList.toggle("is-dark", photoOn ? light : C.dark);
+      var ph = root.querySelector(".rs-photo");
+      ph.style.backgroundImage = photoOn ? "url(" + photoUrl + ")" : "";
+      ph.style.setProperty("--rs-veil", photoOn && state.bg.veil ? (light ? "rgba(0,0,0," : "rgba(255,255,255,") + state.bg.veil / 100 + ")" : "transparent");
+    }
+
+    function open() {
+      if (!root) build();
+      retheme();
+      root.hidden = false;
+      api.open = true;
+      prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      document.addEventListener("keydown", key);
+      show(0, 1);
+      cardEl.focus({ preventScroll: true });
+      last = performance.now();
+      raf = requestAnimationFrame(tick);
+    }
+    function close() {
+      if (!api.open) return;
+      api.open = false;
+      root.hidden = true;
+      cancelAnimationFrame(raf);
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", key);
+      stage.innerHTML = "";
+      if (shotUrl) { URL.revokeObjectURL(shotUrl); shotUrl = ""; }
+      playBtn.focus();
+    }
+
+    function show(n, dir) {
+      applyTheme();
+      idx = Math.max(0, Math.min(LAST, n));
+      elapsed = 0;
+      var el = document.createElement("div");
+      el.className = "rs-slide rs-slide-" + idx + (dir < 0 ? " rs-from-left" : " rs-from-right");
+      el.innerHTML = SLIDES[idx]();
+      stage.innerHTML = "";
+      stage.appendChild(el);
+      if (idx === LAST) shot(el);
+      // 下一格畫面才加 rs-on，CSS 的轉場（長條、圓環、路線、淡入）才會從頭播
+      requestAnimationFrame(function () { requestAnimationFrame(function () {
+        el.classList.add("rs-on");
+        countUps(el);
+      }); });
+    }
+    function go(step) {
+      if (step < 0 && idx === 0) { elapsed = 0; return; }      // 第一頁再按上一頁＝重播本頁
+      if (step > 0 && idx === LAST) return;
+      show(idx + step, step);
+    }
+    function paused() { return holding || saving || document.hidden; }
+    function tick(now) {
+      if (!api.open) return;
+      var dt = Math.min(0.1, (now - last) / 1000); last = now;
+      if (!paused()) elapsed += dt;
+      var p = Math.min(1, elapsed / DUR[idx]);
+      bars.forEach(function (b, i) { b.style.transform = "scaleX(" + (i < idx ? 1 : i === idx ? p : 0) + ")"; });
+      pausedEl.hidden = !holding;
+      if (p >= 1 && idx < LAST && !paused()) go(1);
+      raf = requestAnimationFrame(tick);
+    }
+    function key(e) {
+      if (e.key === "Escape") close();
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") go(1);
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") go(-1);
+      else if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); holding = !holding; }
+    }
+    // 手勢：點左邊 32% 上一頁、其他地方下一頁；按住暫停；左右或上下滑動換頁
+    function down(e) {
+      if (e.button > 0 || e.target.closest("button, a, .rs-shot")) return;
+      var g = { x: e.clientX, y: e.clientY, held: false };
+      g.timer = setTimeout(function () { g.held = true; holding = true; }, HOLD_MS);
+      gesture = g;
+    }
+    function up(e, cancelled) {
+      var g = gesture;
+      if (!g) return;
+      clearTimeout(g.timer);
+      gesture = null;
+      if (g.held) holding = false;
+      if (cancelled) return;
+      var dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) return go(dx < 0 ? 1 : -1);
+      if (Math.abs(dy) > SWIPE_PX * 1.3) return go(dy < 0 ? 1 : -1);
+      if (g.held || Math.abs(dx) > 10 || Math.abs(dy) > 10) return;
+      var r = cardEl.getBoundingClientRect();
+      go((e.clientX - r.left) / r.width < TAP_ZONE ? -1 : 1);
+    }
+    // 總結頁：放分享圖本身（看到的就是存下來的）
+    function shot(el) {
+      render();
+      canvas.toBlob(function (blob) {
+        if (shotUrl) URL.revokeObjectURL(shotUrl);
+        shotUrl = URL.createObjectURL(blob);
+        el.querySelectorAll(".rs-shot, .rs-shot-bg").forEach(function (img) { img.src = shotUrl; });
+      }, "image/jpeg", 0.92);
+    }
+    function countUps(el) {
+      el.querySelectorAll("[data-count]").forEach(function (node) {
+        var target = +node.dataset.count, t0 = null, ms = +node.dataset.ms || 1500;
+        if (reduceMotion) { node.textContent = fmt(target); return; }
+        (function step(t) {
+          if (t0 === null) t0 = t;
+          var p = Math.min(1, (t - t0) / ms);
+          node.textContent = fmt(Math.round(target * (1 - Math.pow(1 - p, 3))));
+          if (p < 1 && el.isConnected) requestAnimationFrame(step);
+        })(performance.now());
+      });
+    }
+
+    api.show = open;
+    return api;
+  })();
+  playBtn.addEventListener("click", story.show);
+  // 頁首「▶ 回顧」按鈕：已經在回顧頁就直接播，不用重新載入
+  var headBtn = document.querySelector(".recap-head");
+  if (headBtn) headBtn.addEventListener("click", function (e) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    story.show();
   });
 
-  // ------------------------------------------------------------ 開始
-  if (!widgets()) { state.layouts[state.format] = KINDS.map(function (k) { return { kind: k, x: 0, y: 0, w: 0 }; }); autoLayout(); }
-  widgets().forEach(clamp);
-  buildFrames();
-  // 字型載入後再畫一次，不然第一次可能用到備用字型
+  // ------------------------------------------------------------ 各頁內容（HTML；動畫在 site.css 的 .rs-on）
+  function d(s) { return ' style="--d:' + s + 's"'; }
+  function comment(n) { return n >= 20 ? T.c20 : n >= 10 ? T.c10 : n >= 5 ? T.c5 : T.c1; }
+  function legend(rows, total) {
+    return '<ul class="rs-legend">' + legendRows(rows).map(function (r) {
+      return '<li><i style="background:' + r.color + '"></i><span>' + esc(r.name) + "</span><b>" + r.n +
+        (total ? '<small> · ' + Math.round(r.n / total * 100) + "%</small>" : "") + "</b></li>";
+    }).join("") + "</ul>";
+  }
+  function donut(rows, total, delay) {
+    var acc = 0;
+    return '<svg class="rs-donut" viewBox="0 0 100 100" role="img" aria-label="' + esc(rows.map(function (r) { return r.name + " " + r.n; }).join("、")) + '">' +
+      '<circle cx="50" cy="50" r="38" class="rs-donut-track"/>' +
+      rows.map(function (r, i) {
+        var len = r.n / total * 100, off = acc; acc += len;
+        return '<circle cx="50" cy="50" r="38" pathLength="100" class="rs-seg" stroke="' + r.color + '" stroke-dashoffset="' + (-off) +
+          '" style="--dash:' + Math.max(0, len - 0.6) + " " + (100 - len + 0.6) + ";--d:" + (delay + i * 0.12) + 's"/>';
+      }).join("") +
+      '<text x="50" y="52" class="rs-donut-n">' + total + '</text><text x="50" y="65" class="rs-donut-u">' + esc(T.shows) + "</text></svg>";
+  }
+  function monthBars(delay) {
+    var max = Math.max.apply(null, S.buckets.map(function (b) { return b.total; }).concat([1]));
+    return '<div class="rs-mbars">' + S.buckets.map(function (b, i) {
+      return '<div class="rs-mcol"><span class="rs-mnum">' + (b.total || "") + '</span><div class="rs-mstack rs-grow" style="height:' +
+        (b.total / max * 100) + "%;--d:" + (delay + i * 0.05) + 's">' +
+        D.types.map(function (t) { return b.byType[t.id] ? '<i style="flex-grow:' + b.byType[t.id] + ";background:" + typeColor(t.id) + '"></i>' : ""; }).join("") +
+        '</div><span class="rs-mlabel">' + b.m + "</span></div>";
+    }).join("") + "</div>" +
+      '<ul class="rs-legend rs-legend-row">' + typeRows().map(function (t) { return '<li><i style="background:' + t.color + '"></i><span>' + esc(t.name) + "</span></li>"; }).join("") + "</ul>";
+  }
+  function mapSvg() {
+    var M = D.map, home = state.home && PLACE.home(state.home), out = [];
+    out.push('<svg class="rs-map" viewBox="0 0 ' + M.width + " " + M.height + '" role="img" aria-label="' +
+      esc(S.cityRows.map(function (c) { return c.name + " " + c.n; }).join("、")) + '">');
+    [M.mainland].concat(M.islands).forEach(function (p) { out.push('<path d="' + p + '" class="rs-land"/>'); });
+    function inset(node) {
+      return '<rect x="' + node.inset[0] + '" y="' + node.inset[1] + '" width="' + node.inset[2] + '" height="' + node.inset[3] + '" rx="8" class="rs-inset"/>';
+    }
+    S.cityRows.forEach(function (c) {
+      var node = NODES[c.id];
+      if (node.inset) out.push(inset(node) + '<text x="' + node.x + '" y="' + (node.inset[1] + 12) + '" class="rs-mlbl rs-mid">' + esc(cityLabel(c)) + "</text>");
+    });
+    if (home) {             // 路線：每一天從家出發、照順序到場地、再回家
+      var i = 0;
+      S.route.trips.forEach(function (day) {
+        var stops = day.map(function (s) { return PLACE.stop(s, S.route.where(s)); });
+        HomeRoute.legs(home, stops).forEach(function (l) {
+          out.push('<path d="M' + l.a.x + " " + l.a.y + "Q" + l.c.x + " " + l.c.y + " " + l.b.x + " " + l.b.y + '" pathLength="1" class="rs-leg' +
+            (l.a.far || l.b.far ? " rs-far" : "") + '"' + d(0.4 + Math.min(i++, 40) * 0.04) + "/>");
+        });
+      });
+      if (home.abroad) out.push(inset(home));
+    }
+    // 有住的地方：跟「我的足跡」的移動路線一樣，每個場地一個小點（r 3）、家 r 5.5，縣市名寫在旁邊。
+    // 沒有住的地方：只畫去過的縣市，點的大小照場次
+    var top = S.cityRows.length ? S.cityRows[0].n : 1, k = 0;
+    if (home) {
+      S.route.trips.forEach(function (day) {
+        day.forEach(function (s) {
+          var p = PLACE.stop(s, S.route.where(s));
+          out.push('<circle cx="' + p.x + '" cy="' + p.y + '" r="3" class="rs-stop rs-pop"' + d(0.3 + Math.min(k++, 30) * 0.03) + "/>");
+        });
+      });
+    }
+    S.cityRows.forEach(function (c, i) {
+      var node = NODES[c.id], r = home ? 3 : 5 + 10 * Math.sqrt(c.n / top);
+      if (!home) out.push('<circle cx="' + node.x + '" cy="' + node.y + '" r="' + r + '" class="rs-dot rs-pop"' + d(0.3 + i * 0.08) + "/>");
+      if (node.inset) return;
+      out.push('<text x="' + (node.left ? node.x - r - 3 : node.x + r + 3) + '" y="' + (node.y + 4) + '" class="rs-mlbl' + (node.left ? " rs-end" : "") + '">' +
+        esc(cityLabel(c)) + "</text>");
+    });
+    if (home) {
+      out.push('<circle cx="' + home.x + '" cy="' + home.y + '" r="5.5" class="rs-home"/>');
+      out.push(home.abroad ? '<text x="' + home.x + '" y="' + (home.inset[1] + 12) + '" class="rs-mlbl rs-mid rs-home-lbl">' + esc(T.home) + "</text>"
+                           : '<text x="' + (home.x + 8) + '" y="' + (home.y + 4) + '" class="rs-mlbl rs-home-lbl">' + esc(T.home) + "</text>");
+    }
+    out.push("</svg>");
+    return out.join("");
+  }
+  function rank(rows, max) {
+    return '<ol class="rs-rank">' + rows.map(function (s, i) {
+      return '<li class="rs-in"' + d(0.25 + i * 0.08) + '><span class="rs-no">' + (i + 1) + '</span><div><div class="rs-rank-line"><strong>' + esc(s.title) +
+        "</strong><em>" + esc(times(s.n)) + '</em></div><div class="rs-bar"><i class="rs-grow-x" style="width:' + (s.n / max * 100) + "%;--d:" + (0.4 + i * 0.08) + 's"></i></div></div></li>';
+    }).join("") + "</ol>";
+  }
+  function list(rows) {
+    return '<ol class="rs-list">' + rows.map(function (t, i) { return '<li><span class="rs-no">' + (i + 1) + "</span><span>" + esc(t) + "</span></li>"; }).join("") + "</ol>";
+  }
+
+  var SLIDES = [
+    function cover() {
+      return (C.th.deco === "orbs" ? '<div class="rs-orb rs-orb-a"></div><div class="rs-orb rs-orb-b"></div><div class="rs-orb rs-orb-c"></div>'
+                                   : '<div class="rs-ring"></div><div class="rs-ring rs-ring-2"></div>') +
+        (D.logo ? '<img class="rs-logo rs-in" src="' + esc(D.logo) + '" alt=""' + d(0) + ">" : "") +
+        '<div class="rs-cover-body"><p class="rs-label rs-in"' + d(0.15) + ">" + esc(fill(T.of, { name: D.name })) + "</p>" +
+        '<h1 class="rs-brand rs-in"' + d(0.3) + ">" + T.brand + "</h1>" +
+        '<p class="rs-year rs-pop-in"' + d(0.5) + ">" + YEAR + "</p></div>" +
+        '<div class="rs-cover-foot rs-in"' + d(0.9) + '><button type="button" class="rs-cta" data-act="next">' + esc(T.start) + "</button>" +
+        '<span class="rs-hint">' + esc(T.hint) + "</span></div>";
+    },
+    function overview() {
+      var km = S.km === null ? '<b>—</b>' : '<b data-count="' + S.km + '" data-ms="1900">0</b>';
+      return '<div class="rs-glow"></div><p class="rs-label">' + esc(fill(T.went, { year: YEAR })) + "</p>" +
+        '<div class="rs-mega"><span class="rs-mega-num" data-count="' + S.n + '">0</span><span class="rs-mega-unit">' + esc(T.shows) + "</span></div>" +
+        (S.upcoming ? '<p class="rs-note rs-in"' + d(0.4) + ">" + esc(fill(T.upcoming, { n: S.upcoming })) + "</p>" : "") +
+        '<div class="rs-trio">' +
+        '<div class="rs-cell rs-in"' + d(0.25) + '><b data-count="' + S.songs + '" data-ms="1700">0</b><span>' + esc(T.n_songs) + "</span></div>" +
+        '<div class="rs-cell rs-in"' + d(0.33) + '><b data-count="' + S.cities + '" data-ms="1700">0</b><span>' + esc(T.n_cities) + "</span></div>" +
+        '<div class="rs-cell rs-in"' + d(0.41) + ">" + km + "<span>" + esc(T.km) + "</span></div></div>" +
+        '<section class="rs-block rs-in"' + d(0.6) + "><h3>" + esc(T.months) + "</h3>" + monthBars(0.8) + "</section>" +
+        '<p class="rs-quote rs-in"' + d(1.6) + ">" + esc(comment(S.n)) + "</p>";
+    },
+    function mix() {
+      var top = S.typeRows[0];
+      return '<p class="rs-label">' + esc(T.types_label) + "</p>" +
+        '<h2 class="rs-h">' + esc(fill(T.types_h, { type: top.name, n: top.n })) + "</h2>" +
+        '<section class="rs-block rs-pair rs-in"' + d(0.2) + ">" + donut(typeRows(), S.n, 0.4) + "<div><h3>" + esc(T.types) + "</h3>" + legend(typeRows(), S.n) + "</div></section>" +
+        '<section class="rs-block rs-pair rs-in"' + d(0.45) + ">" + donut(cityRows(), S.n, 0.8) + "<div><h3>" + esc(T.cities) + "</h3>" + legend(cityRows(), S.n) + "</div></section>";
+    },
+    function map() {
+      var km = S.km !== null;
+      return '<p class="rs-label">' + esc(T.map_label) + "</p>" +
+        '<h2 class="rs-h">' + (km ? fill(T.map_km, { km: '<span class="rs-accent" data-count="' + S.km + '" data-ms="2200">0</span>' })
+                                  : fill(T.map_n, { n: '<span class="rs-accent">' + S.cities + "</span>" }).replace(/<\/?b>/g, "")) + "</h2>" +
+        '<div class="rs-mapwrap"><div class="rs-mapbox">' + mapSvg() + "</div>" +
+        '<ol class="rs-citylist">' + S.cityRows.slice(0, 8).map(function (c, i) {
+          return '<li class="rs-in"' + d(0.3 + i * 0.08) + '><span class="rs-no">' + (i + 1) + "</span><span>" + esc(cityLabel(c)) + "</span><b>" + c.n + "</b></li>";
+        }).join("") + "</ol></div>" +
+        '<p class="rs-hint">' + esc(km ? T.map_hint : T.map_need_home) + "</p>";
+    },
+    function songs() {
+      var h = S.heard;
+      return '<p class="rs-label">' + esc(T.heard) + "</p>" +
+        '<h2 class="rs-h">' + esc(h.length ? fill(T.songs_h, { song: h[0].title, n: h[0].n }) : T.songs_none) + "</h2>" +
+        (h.length ? rank(h.slice(0, 5), h[0].n) : "") +
+        (D.likes.length ? '<section class="rs-block rs-in"' + d(1) + "><h3>" + esc(T.likes) + "</h3>" + list(D.likes.slice(0, 5)) + "</section>" : "");
+    },
+    function summary() {
+      return '<img class="rs-shot-bg" alt="">' + '<img class="rs-shot" alt="' + esc(fill(T.title, { name: D.name }) + " " + YEAR) + '">' +
+        '<div class="rs-actions"><button type="button" class="rs-btn rs-btn-main" data-act="save">' + esc(T.save) + "</button>" +
+        '<button type="button" class="rs-btn" data-act="replay">' + esc(T.replay) + "</button></div>";
+    }
+  ];
+
+  // ------------------------------------------------------------ 開始：字型載入後再畫一次，不然第一次可能用到備用字型
   render();
+  drawThumbs();
+  // 從頁首按鈕來的（?play=1）：直接播放，網址拿掉 play，重新整理才不會又自動播
+  if (/[?&]play=1(&|$)/.test(location.search)) {
+    history.replaceState(null, "", location.pathname + location.search.replace(/([?&])play=1(&|$)/, function (m, a, b) { return b ? a : ""; }) + location.hash);
+    story.show();
+  }
   if (document.fonts) {
-    Promise.all([font(60, 700), font(28, 400)].map(function (f) { return document.fonts.load(f, "回顧163"); }))
+    Promise.all([font(60, 700), font(28, 400), font(76, 700, NUM)].map(function (f) { return document.fonts.load(f, "回顧163"); }))
       .then(schedule, schedule);
   }
 })();

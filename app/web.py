@@ -5,6 +5,7 @@
 import os
 import re
 from functools import partial
+from urllib.parse import quote
 
 from fastapi.templating import Jinja2Templates
 
@@ -81,9 +82,20 @@ def render(request, con, name, ctx=None, status=200, page=None):
         "alt_url": alt,
         "page": page,
         "today": Q.today(),
+        "recap_button": recap_button(con, lang, visitor),
     }
     context.update(ctx or {})
     return templates.TemplateResponse(request, name, context, status_code=status)
+
+
+def recap_button(con, lang, visitor):
+    """頁首的「▶ 2026 回顧」：後台打開才有。沒登入先去登入，登入後回到回顧頁自動播放。"""
+    if db.get_setting(con, "recap_header_button") != "1" or not (visitor or visitors.login_available()):
+        return None
+    year = str(db.get_setting(con, "recap_year")).strip()
+    target = i18n.link(lang, "/me/?tab=recap&play=1")
+    return {"year": year if year.isdigit() else Q.today()[:4],
+            "href": target if visitor else "/auth/login?next=" + quote(target, safe="")}
 
 
 def current_visitor(request, con):

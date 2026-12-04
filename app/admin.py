@@ -1003,6 +1003,10 @@ SETTING_FIELDS = [
                    ("home_show_listen", "隨機聆聽", "bool"),
                    ("home_show_facts", "數字卡片（例如 YouTube 訂閱數）", "bool"),
                    ("home_show_articles", "最新文章", "bool")]),
+    ("我的 → 回顧", [("recap_year", "粉絲看到哪一年的回顧", "int",
+                   "例如 2026：粉絲在「我的 → 回顧」播放的是這一年的場次。要換成新的一年再改。"
+                   "卡片左上角的 Logo 在「頁面 → 年度回顧」設定。"),
+                  ("recap_header_button", "頁首放「▶ 回顧」按鈕（所有人都看得到，點了直接播放；沒登入會先登入）", "bool")]),
     ("首頁", [("home_marquee_speed", "跑馬燈速度（每秒捲動幾像素，最少 10）", "int", "數字越大越快，預設 70。"),
               ("home_upcoming_count", "「即將演出」顯示幾場", "int"),
               ("home_recent_count", "沒有即將演出時，改列幾場「最近的演出」", "int", "填 0 就只顯示「目前沒有已公布的演出」。"),

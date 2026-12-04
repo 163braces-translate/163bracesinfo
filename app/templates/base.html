@@ -35,6 +35,10 @@
 <header class="site-header">
   <div class="wrap header-inner">
     <a class="brand" href="{{ link('/') }}">{% if logo_id %}<img class="brand-mark" src="/site-icon/64.png?v={{ logo_id }}" alt="">{% else %}<span class="brand-mark">163</span>{% endif %}<span>{{ site_name }}</span></a>
+    {%- if recap_button %}
+    {#- 後台「設定 → 我的 → 回顧」打開才有：到回顧頁自動播放（沒登入先登入） #}
+    <a class="recap-head" href="{{ recap_button.href }}"><span class="recap-head-ico" aria-hidden="true">▶</span>{{ t('recap_head', year=recap_button.year) }}</a>
+    {%- endif %}
     <button class="btn small nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">{{ t('menu') }}</button>
     {% macro nav_link(item, cls='') -%}
       <a href="{{ item.href }}" class="{{ cls }}"{% if item.external %} target="_blank" rel="noopener"{% endif %}>{{ item.label }}</a>
