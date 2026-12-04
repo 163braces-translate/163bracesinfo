@@ -909,7 +909,7 @@
         var b = e.target.closest("[data-act]");
         if (!b) return;
         if (b.dataset.act === "next") go(1);
-        else if (b.dataset.act === "replay") show(0, -1);
+        else if (b.dataset.act === "replay") { quotePick++; show(0, -1); }       // 重新播放換下一句
         else if (b.dataset.act === "save") {
           b.disabled = true; b.textContent = T.making; saving = true;
           saveImage(function () { b.disabled = false; b.textContent = T.save; saving = false; });
@@ -944,6 +944,7 @@
     }
 
     function open() {
+      quotePick = Math.floor(Math.random() * 1000);
       if (!root) build();
       retheme();
       root.hidden = false;
@@ -1063,7 +1064,12 @@
 
   // ------------------------------------------------------------ 各頁內容（HTML；動畫在 site.css 的 .rs-on）
   function d(s) { return ' style="--d:' + s + 's"'; }
-  function comment(n) { return n >= 20 ? T.c20 : n >= 10 ? T.c10 : n >= 5 ? T.c5 : T.c1; }
+  // 總覽頁最下面的一句話：每個場次區間有三句，每次播放隨機挑一句（同一次播放裡翻來翻去不會變）
+  var quotePick = 0;
+  function comment(n) {
+    var lines = (n >= 20 ? T.c20 : n >= 10 ? T.c10 : n >= 5 ? T.c5 : T.c1).split("\n");
+    return lines[quotePick % lines.length];
+  }
   function legend(rows, total) {
     return '<ul class="rs-legend">' + legendRows(rows).map(function (r) {
       return '<li><i style="background:' + r.color + '"></i><span>' + esc(r.name) + "</span><b>" + r.n +

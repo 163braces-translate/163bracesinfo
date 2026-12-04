@@ -279,10 +279,19 @@ T = {
     "rs_hint": ("點右側下一頁 · 按住暫停", "Tap right for next · hold to pause"),
     "rs_went": ("{year} 年你去了", "In {year} you went to"),
     "rs_upcoming": ("其中 {n} 場還沒到", "{n} of them still to come"),
-    "rs_c20": ("一年二十場，你應該已經能分辨每一場的安可差在哪。", "Twenty shows in a year: you can probably tell every encore apart."),
-    "rs_c10": ("兩位數場次，台下的你也是演出的一部分。", "Double figures. You're part of the show too."),
-    "rs_c5": ("穩定出沒，下一場也見。", "A regular. See you at the next one."),
-    "rs_c1": ("每一場都算數，明年再多一點。", "Every show counts. Here's to more next year."),
+    # 總覽頁最下面的一句話：每組三句用換行分開，每次播放隨機挑一句（recap.js 的 comment）
+    "rs_c20": (
+        "一年二十場，你大概比 163braces 還清楚下一首要唱什麼。\n二十場以上，這已經不是看演出，是在追巡迴了。\n一年二十場，台下最熟悉的那張臉，應該就是你。",
+        "Twenty shows in a year: you probably know the next song before 163braces does.\nTwenty-plus shows. That's not going to gigs, that's following a tour.\nTwenty shows in a year: the most familiar face in the crowd is probably yours."),
+    "rs_c10": (
+        "兩位數場次，台下的你也是演出的一部分。\n一個月快要一場，行事曆都排給 163braces 了。\n十場以上，你的票根應該可以集成一本了。",
+        "Double figures. You're part of the show too.\nAlmost one a month. Your calendar belongs to 163braces now.\nTen-plus shows. Your ticket stubs could fill a scrapbook."),
+    "rs_c5": (
+        "穩定出沒，下一場也見。\n你已經不是路過的觀眾了。\n一年好幾場，163braces 應該也開始認得你了。",
+        "A regular. See you at the next one.\nYou're not just passing through any more.\nThis many shows, 163braces is probably starting to recognise you."),
+    "rs_c1": (
+        "每一場都算數，明年再多一點。\n第一步已經踏出去了，下一場見。\n少少幾場，也是今年最好的回憶。",
+        "Every show counts. Here's to more next year.\nYou've taken the first step. See you at the next show.\nJust a few shows, but some of this year's best memories."),
     "rs_types": ("你最常在哪種場合遇見 163braces", "Where you saw 163braces most"),
     "rs_types_h": ("{type}，{n} 場", "{type}: {n} shows"),
     "rs_map": ("去過的縣市 · 移動路線", "Where you went · your trips"),
