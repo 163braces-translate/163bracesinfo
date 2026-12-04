@@ -57,6 +57,11 @@
     <span class="recap-banner-year" aria-hidden="true">{{ recap.year }}</span>
   </section>
   <p class="small muted">{{ t('recap_intro', year=recap.year) }}</p>
+  {#- 提醒：還沒取暱稱（分享圖上會是 Google 名字）、還沒填住的地方（住的地方可能只記在瀏覽器，由 recap.js 決定要不要顯示） #}
+  <ul class="recap-todo" id="recap-todo" hidden>
+    {% if not recap.has_nickname %}<li data-todo="name">{{ t('recap_todo_name', name=recap.name) }} <a href="{{ link('/me/?tab=settings') }}#nickname">{{ t('recap_todo_name_go') }}</a></li>{% endif %}
+    <li data-todo="home" hidden>{{ t('recap_todo_home') }} <a href="#recap-home" id="recap-todo-home">{{ t('recap_todo_home_go') }}</a></li>
+  </ul>
   <div class="recap">
     <div class="recap-controls">
       {#- 背景：單色（網站的藍色，可以換主色）或自己的照片；照片只在瀏覽器裡用，不上傳 #}
@@ -88,7 +93,7 @@
           <input type="range" id="recap-veil" min="0" max="60" step="5" value="0">
         </div>
       </section>
-      <section class="card">
+      <section class="card" id="recap-home">
         <h2>{{ t('recap_home') }}</h2>
         <div class="date-row">
           <select id="recap-county" aria-label="{{ t('recap_county') }}"><option value="">{{ t('recap_county') }}</option></select>

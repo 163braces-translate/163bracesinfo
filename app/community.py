@@ -342,6 +342,7 @@ def recap_data(con, lang, visitor):
         "cities": route_cities(con, lang),
         "likes": [i18n.tr(lang, s, "title") for s in liked_songs(con, visitor["id"])],
         "name": visitor["nickname"] or visitor["google_name"],      # 標題用暱稱；還沒取暱稱的用 Google 名字
+        "has_nickname": bool(visitor["nickname"]),                  # 沒有的話回顧頁上方會提醒（不然分享圖上是本名）
         "home_saved": visitor["home_district"], "can_save_home": not V.is_guest(visitor),
         "map": taiwan.map_data(), "colors": Q.CHART_COLORS, "other_color": Q.OTHER_COLOR,
         "logo": Q.image_url(int(logo), 400) if str(logo).isdigit() else "",

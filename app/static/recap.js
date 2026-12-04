@@ -845,11 +845,26 @@
   });
   syncBg();
 
+  // 上方的提醒：還沒取暱稱、還沒填住的地方。住的地方的清單是另外載入的，一開始先看帳號或這台裝置有沒有記過，免得閃一下
+  var todo = document.getElementById("recap-todo"), todoHome = todo.querySelector('[data-todo="home"]'), hadHome = !!D.home_saved;
+  try { hadHome = hadHome || !!localStorage.getItem("recap-home"); } catch (e) { /* 讀不到就當沒有 */ }
+  function syncTodo() {
+    todoHome.hidden = todoHome.dataset.seen ? !!state.home : hadHome;      // 選單還沒還原之前，先照「有沒有記過」
+    todo.hidden = !todo.querySelector("li:not([hidden])");
+  }
+  document.getElementById("recap-todo-home").addEventListener("click", function (e) {
+    e.preventDefault();
+    var county = document.getElementById("recap-county");
+    county.closest(".card").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    county.focus({ preventScroll: true });
+  });
+  syncTodo();
+
   // 住的行政區（清單另外載入，記在這台裝置；跟「我的足跡」共用）
   HomeRoute.picker({
     county: document.getElementById("recap-county"), town: document.getElementById("recap-town"), custom: document.getElementById("recap-custom"), resolve: "/api/me/maplink",
     url: D.districts, lang: D.lang, saved: D.home_saved, remember: document.getElementById("recap-remember"),
-    onChange: function (ll) { setHome(ll); schedule(); }
+    onChange: function (ll) { setHome(ll); todoHome.dataset.seen = "1"; syncTodo(); schedule(); }
   });
 
   var downloadBtn = document.getElementById("recap-download");
