@@ -1,6 +1,6 @@
 /* 「我的 → 回顧」：後台設定的那一年，像 IG 限時動態一樣一頁一頁播放（封面、總覽、類型與縣市、地圖與路線、歌、總結），
  * 最後一頁是分享圖（1080×1920，用 Canvas 畫，跟頁面上的預覽是同一張）。資料是頁面上的 recap-data。
- * 可以改的：風格（網站版可以再選 8 種主色；深夜藍、紙本白、炭黑橘、霓虹）、背景（風格本身或自己的照片；照片只在這次的頁面裡用，
+ * 可以改的：風格（網站版可以再選 8 種主色；深夜藍、霓虹）、背景（風格本身或自己的照片；照片只在這次的頁面裡用，
  * 不上傳也不存）、住的地方（畫路線、算距離）。風格、背景設定只記在這台裝置（localStorage），不會送回伺服器；住的地方見 home-route.js。 */
 (function () {
   "use strict";
@@ -9,16 +9,12 @@
   var FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
   var NUM = '"Space Grotesk", ' + FONT;          // 數字用的字型（網站版以外的風格）
   var COLORS = ["#2f6fdb", "#7b5cd6", "#d9578f", "#d64545", "#e07b2a", "#2f9e6e", "#1f9bb4", "#59606b"];
-  // 風格：網站版跟著網站（白底、可以換主色，圖表用網站的配色）；深夜藍、紙本白、炭黑橘只有一個主色，圖表用主色的深淺；
+  // 風格：網站版跟著網站（白底、可以換主色，圖表用網站的配色）；深夜藍只有一個主色，圖表用主色的深淺；
   // 霓虹是深紫底加紫、綠、橘三色，背景有光暈。deco：封面和分享圖右上角的圓環（ring）或光暈（orbs）
   var THEMES = {
     site: { deco: "ring" },
     midnight: { dark: true, deco: "ring", bg: "#0d1220", card: "#151c2d", border: "#253049", text: "#edf1f8", muted: "#8e99b0",
                 accent: "#5b8cff", tones: [1, 0.7, 0.46, 0.28] },
-    paper: { deco: "ring", bg: "#f3f1ec", card: "#ffffff", border: "#e3dfd5", text: "#1b2030", muted: "#6c7081",
-             accent: "#2c5bd0", tones: [1, 0.66, 0.4, 0.2] },
-    ember: { dark: true, deco: "ring", bg: "#12110f", card: "#1c1a17", border: "#302b26", text: "#f4efe8", muted: "#9d958b",
-             accent: "#ff7a3d", tones: [1, 0.68, 0.44, 0.26] },
     neon: { dark: true, deco: "orbs", bg: "#0b0716", bg2: "#1a0d30", card: "#160f26", border: "#2c2142", text: "#f6f1ff", muted: "#a99cc4",
             accent: "#b15cff", a2: "#3dff94", a3: "#ff8a1f",
             pal: ["#b15cff", "#3dff94", "#ff8a1f", "#ff4fa3", "#34d6ff", "#ffd23f", "#7c6cff", "#ff6b6b"] }

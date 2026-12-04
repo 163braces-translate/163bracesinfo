@@ -231,8 +231,6 @@ T = {
     "recap_style": ("風格", "Style"),
     "theme_site": ("網站版", "Site"),
     "theme_midnight": ("深夜藍", "Midnight"),
-    "theme_paper": ("紙本白", "Paper"),
-    "theme_ember": ("炭黑橘", "Ember"),
     "theme_neon": ("霓虹", "Neon"),
     "recap_layout": ("版面", "Layout"),
     "layout_cards": ("圖表", "Charts"),
