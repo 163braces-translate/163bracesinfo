@@ -44,6 +44,8 @@ def safe_next(value, default="/me/"):
 
 def login_url(request, next_url=None):
     nxt = next_url or (request.url.path if lang_of(request) == "zh" else "/en" + request.url.path)
+    if not next_url and request.method == "GET" and request.url.query:      # 例如 /me/?tab=recap：登入後回到同一個分頁
+        nxt += "?" + request.url.query
     return "/auth/login?next=" + quote(nxt)
 
 
