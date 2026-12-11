@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.datastructures import QueryParams
 
-from . import auth, db, i18n, maps, queries as Q, taiwan, visitors as V
+from . import auth, db, i18n, maps, notify, queries as Q, taiwan, visitors as V
 from .admin import same_origin
 from .web import current_visitor, get_con, lang_of, render
 
@@ -199,6 +199,12 @@ async def guest_login(request: Request, con=Depends(get_con)):
 
 # 網站上的總數（幾位粉絲去過、愛心數、樂譜的讚）不算訪客：訪客的紀錄只在他自己的「我的」裡有意義
 COUNTED = "visitor_id NOT IN (SELECT id FROM visitors WHERE google_sub LIKE 'guest:%')"
+
+
+def notify_who(visitor):
+    """通知信裡的投稿者：暱稱（Google 名字）；只有管理者看得到。"""
+    nick, google = visitor["nickname"] or "", visitor["google_name"] or ""
+    return nick + ("（%s）" % google if google and google != nick else "") if nick else google
 
 
 def submit_block(request, visitor):
@@ -478,9 +484,16 @@ def me_request_sheet_delete(sheet_id: int, request: Request, con=Depends(get_con
     visitor = current_visitor(request, con)
     if not visitor:
         return RedirectResponse(login_url(request), status_code=303)
-    con.execute("UPDATE sheets SET delete_requested_at = ? WHERE id = ? AND visitor_id = ? AND delete_requested_at IS NULL",
-                (db.now(), sheet_id, visitor["id"]))
+    changed = con.execute("UPDATE sheets SET delete_requested_at = ? WHERE id = ? AND visitor_id = ? "
+                          "AND delete_requested_at IS NULL", (db.now(), sheet_id, visitor["id"])).rowcount
+    if changed:
+        row = con.execute("SELECT s.title, g.title AS song FROM sheets s JOIN songs g ON g.id = s.song_id WHERE s.id = ?",
+                          (sheet_id,)).fetchone()
+        notify.add(con, request, "sheet", sheet_id, notify_who(visitor), "要求刪除：%s｜%s" % (row["song"], row["title"]),
+                   "/admin/submissions/sheet/%d" % sheet_id)
     con.commit()
+    if changed:
+        notify.kick()
     return RedirectResponse(me_url(request, "sheet_delete_requested"), status_code=303)
 
 
@@ -705,9 +718,11 @@ async def post_marquee(request: Request, con=Depends(get_con)):
     elif V.over_daily_limit(con, "marquee", visitor["id"]):
         error = T(request, "daily_limit", n=V.DAILY_LIMITS["marquee"])
     else:
-        con.execute("INSERT INTO marquee_posts (visitor_id, text, name_mode, created_at) VALUES (?, ?, ?, ?)",
-                    (visitor["id"], text, mode, db.now()))
+        post_id = con.execute("INSERT INTO marquee_posts (visitor_id, text, name_mode, created_at) VALUES (?, ?, ?, ?)",
+                              (visitor["id"], text, mode, db.now())).lastrowid
+        notify.add(con, request, "marquee", post_id, notify_who(visitor), text, "/admin/marquee")
         con.commit()
+        notify.kick()
         return {"ok": True}
     return JSONResponse({"ok": False, "error": error}, status_code=400)
 
@@ -780,9 +795,14 @@ async def contribute_performance(performance_id: int, request: Request, con=Depe
                                 status_code=303)
     payload["source"] = source
     payload["message"] = (form.get("message") or "").strip()[:1000]
-    con.execute("INSERT INTO contributions (visitor_id, performance_id, payload_json, created_at) VALUES (?, ?, ?, ?)",
-                (visitor["id"], performance_id, json.dumps(payload, ensure_ascii=False), db.now()))
+    item_id = con.execute("INSERT INTO contributions (visitor_id, performance_id, payload_json, created_at) "
+                          "VALUES (?, ?, ?, ?)", (visitor["id"], performance_id, json.dumps(payload, ensure_ascii=False),
+                                                  db.now())).lastrowid
+    notify.add(con, request, "contribution", item_id, notify_who(visitor),
+               "%s %s：歌單 %d 首" % (perf["event_date"].replace("-", "/"), perf["event_name"], len(payload["setlist"])),
+               "/admin/submissions/contribution/%d" % item_id)
     con.commit()
+    notify.kick()
     me = ("/en" if lang_of(request) == "en" else "") + "/me/?tab=submissions&msg=" + quote(T(request, "contribute_thanks"))
     return RedirectResponse(me, status_code=303)
 
@@ -835,9 +855,14 @@ async def contribute_show(request: Request, con=Depends(get_con)):
     payload["message"] = (form.get("message") or "").strip()[:1000]
     if V.over_daily_limit(con, "show", visitor["id"]):
         return fail("daily_limit", n=V.DAILY_LIMITS["show"])
-    con.execute("INSERT INTO show_submissions (visitor_id, payload_json, created_at) VALUES (?, ?, ?)",
-                (visitor["id"], json.dumps(payload, ensure_ascii=False), db.now()))
+    item_id = con.execute("INSERT INTO show_submissions (visitor_id, payload_json, created_at) VALUES (?, ?, ?)",
+                          (visitor["id"], json.dumps(payload, ensure_ascii=False), db.now())).lastrowid
+    city = con.execute("SELECT name FROM cities WHERE id = ?", (payload["city_id"],)).fetchone()
+    notify.add(con, request, "show", item_id, notify_who(visitor),
+               "%s %s（%s）" % (date.replace("-", "/"), payload["event_name"], city["name"] if city else ""),
+               "/admin/submissions/show/%d" % item_id)
     con.commit()
+    notify.kick()
     me = ("/en" if lang_of(request) == "en" else "") + "/me/?tab=submissions&msg=" + quote(T(request, "show_thanks"))
     return RedirectResponse(me, status_code=303)
 
@@ -1096,6 +1121,11 @@ async def save_sheet(request, con, visitor, song_id, original, current=None):
         con.execute("DELETE FROM sheet_files WHERE sheet_id = ?", (sheet_id,))
     con.executemany("INSERT INTO sheet_files (sheet_id, position, file, width, height) VALUES (?, ?, ?, ?, ?)",
                     [(sheet_id, i, name, w, h) for i, (name, w, h) in enumerate(files)])
+    song = con.execute("SELECT title FROM songs WHERE id = ?", (song_id,)).fetchone()
+    notify.add(con, request, "sheet", sheet_id, notify_who(visitor),
+               "%s%s｜%s" % ("修改：" if original else "", song["title"] if song else "", title),
+               "/admin/submissions/sheet/%d" % sheet_id)
     con.commit()
+    notify.kick()
     V.remove_unused_media(con, dropped)                 # 修改版還在用原本那份的圖檔時不會刪
     return RedirectResponse(me_url(request, "sheet_edit_thanks" if original else "sheet_thanks"), status_code=303)

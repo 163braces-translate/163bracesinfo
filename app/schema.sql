@@ -320,3 +320,16 @@ CREATE TABLE IF NOT EXISTS calendar_years (
     url         TEXT NOT NULL DEFAULT '',
     fetched_at  TEXT NOT NULL
 );
+
+-- 投稿通知信（app/notify.py）：投稿時記一筆，寄出後填 sent_at（關掉通知時的投稿填 'skipped'）
+CREATE TABLE IF NOT EXISTS notify_queue (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT NOT NULL,     -- contribution／show／sheet／marquee
+    item_id     INTEGER,
+    who         TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL DEFAULT '',
+    link        TEXT NOT NULL DEFAULT '',   -- 後台審核頁的網址
+    created_at  TEXT NOT NULL,
+    sent_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS notify_queue_unsent ON notify_queue(sent_at);

@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import auth, backup, db, holidays, maps, navigation, pagetree, queries as Q, taiwan, visitors as V
+from . import auth, backup, db, holidays, maps, navigation, notify, pagetree, queries as Q, taiwan, visitors as V
 from .web import ASSET_VERSION
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1007,6 +1007,13 @@ SETTING_FIELDS = [
                    "例如 2026：粉絲在「我的 → 回顧」播放的是這一年的場次。要換成新的一年再改。"
                    "卡片左上角的 Logo 在「頁面 → 年度回顧」設定。"),
                   ("recap_header_button", "頁首放「▶ 回顧」按鈕（所有人都看得到，點了直接播放；沒登入會先登入）", "bool")]),
+    ("投稿通知", [("notify_email", "通知信寄到哪個信箱", "text",
+                "粉絲投稿時寄信到這裡，信裡有後台審核頁的連結。空白就不寄。"
+                "10 分鐘內的投稿會合成一封。寄件帳號在 Azure 的環境變數設定（見下面「寄信狀態」）。"),
+              ("notify_contributions", "歌單補充", "bool"),
+              ("notify_shows", "新演出", "bool"),
+              ("notify_sheets", "樂譜（新投稿、修改、要求刪除）", "bool"),
+              ("notify_marquee", "跑馬燈留言", "bool")]),
     ("首頁", [("home_marquee_speed", "跑馬燈速度（每秒捲動幾像素，最少 10）", "int", "數字越大越快，預設 70。"),
               ("home_upcoming_count", "「即將演出」顯示幾場", "int"),
               ("home_recent_count", "沒有即將演出時，改列幾場「最近的演出」", "int", "填 0 就只顯示「目前沒有已公布的演出」。"),
@@ -1059,8 +1066,12 @@ def choices_of(field):
 @router.get("/settings")
 def settings_page(request: Request, con=Depends(user_required)):
     values = setting_values(con, SETTING_FIELDS)
+    cfg = notify.smtp_config()
     return page(request, "settings.html", {"nav": "settings", "groups": SETTING_FIELDS, "choices_of": choices_of,
                                            "values": values,
+                                           "notify": {"sender": cfg["user"] if cfg else "",
+                                                      "last_sent": db.get_setting(con, "notify_last_sent").replace("T", " "),
+                                                      "last_error": db.get_setting(con, "notify_last_error")},
                                            "facts": json.loads(values["home_facts_json"] or "[]")})
 
 
@@ -1070,6 +1081,17 @@ async def settings_save(request: Request, con=Depends(user_required)):
     save_setting_groups(con, form, SETTING_FIELDS)
     con.commit()
     return done("/admin/settings")
+
+
+@router.post("/settings/notify-test")
+def notify_test(request: Request, con=Depends(user_required)):
+    """「寄測試信」：馬上寄一封到收件信箱，確認 Azure 的寄件帳號設定對不對。"""
+    problem = notify.send_test(con)
+    if not problem:
+        notify.kick()            # 之前寄失敗、還在排隊的投稿通知也順便再試一次
+    msg = ("測試信沒寄出去：" + problem) if problem else \
+        ("測試信已寄到 " + notify.recipient(con) + "，請到信箱確認（可能要等一兩分鐘）")
+    return RedirectResponse("/admin/settings?msg=" + quote(msg) + "#notify", status_code=303)
 
 
 # ==================================================================== 粉絲投稿的審核

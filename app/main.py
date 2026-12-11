@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import admin, auth, backup, community, db, holidays, i18n, navigation, pagecache, queries as Q, taiwan
+from . import admin, auth, backup, community, db, holidays, i18n, navigation, notify, pagecache, queries as Q, taiwan
 from .web import HERE, as_id, get_con, lang_of, render, venue_url
 
 
@@ -47,6 +47,7 @@ async def lifespan(app):
         navigation.add_sheets_link(con)
     finally:
         con.close()
+    notify.kick()               # 上次關機前還沒寄的投稿通知（等 10 分鐘時剛好重新啟動）
     yield
 
 

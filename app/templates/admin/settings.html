@@ -8,5 +8,20 @@
   {% include "admin/_setting_groups.html" %}
   <div class="form-actions sticky"><button class="btn primary" type="submit">儲存設定</button></div>
 </form>
+<div class="card" id="notify">
+  <h2>寄信狀態（投稿通知）</h2>
+  {% if notify.sender %}
+    <p>寄件帳號：{{ notify.sender }}</p>
+  {% else %}
+    <p>還沒設定寄件帳號：到 Azure「163bracesinfo-v2 → 設定 → 環境變數」加 <code>NOTIFY_SMTP_USER</code>（寄信用的 Gmail）
+      和 <code>NOTIFY_SMTP_PASSWORD</code>（那個 Gmail 的應用程式密碼），存檔後網站會自動重新啟動。</p>
+  {% endif %}
+  <p class="help">上一封通知信：{{ notify.last_sent or '還沒寄過' }}</p>
+  {% if notify.last_error %}<p class="help" style="color: #b42318">上次寄信失敗：{{ notify.last_error }}</p>{% endif %}
+  <form method="post" action="/admin/settings/notify-test">
+    <button class="btn" type="submit">寄測試信</button>
+    <span class="help">寄一封到上面填的信箱。改了收件信箱要先按「儲存設定」。</span>
+  </form>
+</div>
 {% endblock %}
 {% block scripts %}{% include "admin/_quill_scripts.html" %}{% endblock %}

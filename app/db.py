@@ -62,6 +62,13 @@ SETTINGS = {
     "home_show_facts": "0",
     "home_show_articles": "0",
     "lyrics_other_position": "",        # 歌詞索引「其他歌詞」排在第幾張專輯後面；空白＝最後
+    "notify_email": "",                 # 投稿通知信寄到哪裡（後台「設定 → 投稿通知」）；空白＝不寄。寄件帳號在環境變數，見 notify.py
+    "notify_contributions": "1",        # 哪幾種投稿要寄通知
+    "notify_shows": "1",
+    "notify_sheets": "1",
+    "notify_marquee": "1",
+    "notify_last_sent": "",             # 上一封通知信的時間（10 分鐘內的投稿合成一封）；程式自己用
+    "notify_last_error": "",            # 上次寄信失敗的時間與原因，顯示在後台設定頁
 }
 
 
