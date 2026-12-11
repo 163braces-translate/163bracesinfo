@@ -261,10 +261,9 @@ def footprint(con, lang, visitor_id, f=None):
                        r=round(4 + 9 * math.sqrt(city_n[c["id"]] / top), 1) if city_n.get(c["id"]) else 3)
                   for c in Q.cities(con)]
 
-    # 現場聽過的歌：去過的（已發生的）場次 × 歌單
-    past_ids = [p["id"] for p in perfs if p["event_date"] <= Q.today()]
+    # 現場聽過的歌：勾了的場次 × 歌單（「我要去」跟「我去過」一樣算，還沒演的通常還沒有歌單）
     heard, info = Counter(), {}
-    for items in Q.setlists(con, past_ids).values():
+    for items in Q.setlists(con, [p["id"] for p in perfs]).values():
         for it in items:
             key = ("s", it["song_id"]) if it["song_id"] else ("c", it["custom_title"])
             heard[key] += 1
@@ -281,18 +280,17 @@ def footprint(con, lang, visitor_id, f=None):
         "filtered": any([f["q"], f["city"], f["event_type"], f["date_from"], f["date_to"]]),
         "performances": perfs,
         "total": len(perfs),
-        "past": len(past_ids),
         "first": perfs[-1]["event_date"] if perfs else None,
         "heard": heard_rows,
         "distinct_songs": len(heard),
         "never": never,
         "map_cities": map_cities,
-        # 移動路線（只在自己的「我的足跡」畫，住的地方在瀏覽器裡選）：已經去過的場次，照日期排
+        # 移動路線（只在自己的「我的足跡」畫，住的地方在瀏覽器裡選）：勾了的場次（含還沒演的），照日期排
         "route": {"cities": route_cities(con, lang), "shows": [
             {"d": p["event_date"], "c": p["city_id"], "ll": [p["lng"], p["lat"]] if p["lat"] is not None else None,
              "label": "%s · %s · %s" % (p["event_date"].replace("-", "/"), i18n.tr(lang, p, "event_name"),
                                         i18n.tr(lang, p, "venue") or i18n.tr(lang, p, "city_name"))}
-            for p in sorted(perfs, key=lambda p: (p["event_date"], p["id"])) if p["event_date"] <= Q.today()]},
+            for p in sorted(perfs, key=lambda p: (p["event_date"], p["id"]))]},
         "charts": {
             # 每年去了幾場：依演出類型堆疊，顏色跟甜甜圈一樣（跟著類型走）
             "years": {"labels": years, "datasets": [
@@ -320,14 +318,14 @@ def recap_year(con):
 
 def recap_data(con, lang, visitor):
     """「回顧」分頁的資料：後台設定的那一年裡勾了「我去過」的場次（含還沒到的）、各場歌單、喜歡的歌、地圖。
-    聽過的歌只算已經發生的場次。圖表、移動距離、分享圖都在瀏覽器裡算（static/recap.js），選了什麼不會送回來。"""
+    「我要去」跟「我去過」一樣算。圖表、移動距離、分享圖都在瀏覽器裡算（static/recap.js），選了什麼不會送回來。"""
     year = recap_year(con)
     perfs = con.execute("SELECT p.id, p.event_date, p.event_type_id, p.city_id, p.lat, p.lng FROM performances p "
                         "JOIN attendance a ON a.performance_id = p.id AND a.visitor_id = ? "
                         "WHERE p.event_date BETWEEN ? AND ? ORDER BY p.event_date, p.id",
                         (visitor["id"], "%d-01-01" % year, "%d-12-31" % year)).fetchall()
     titles, shows = {}, []
-    lists = Q.setlists(con, [p["id"] for p in perfs if p["event_date"] <= Q.today()])
+    lists = Q.setlists(con, [p["id"] for p in perfs])
     for p in perfs:
         keys = []
         for it in lists.get(p["id"], []):

@@ -85,7 +85,7 @@
   </aside>
 
   <section aria-label="{{ tr(page, 'title') }}">
-    <div class="results-head" data-attend-bar>
+    <div class="results-head">
       <span class="results-left">
         <span class="view-switch" role="group" aria-label="{{ t('view_as') }}">
           <button type="button" data-view="list" aria-pressed="{{ 'true' if view == 'list' else 'false' }}">{{ t('view_list') }}</button>
@@ -93,13 +93,6 @@
         </span>
         <span class="muted">{{ t('results', n=total) }}</span>
       </span>
-      {% if visitor and total %}
-        <span class="attend-save">
-          <span class="small muted" data-attend-status data-hint="{{ t('attend_hint') }}" data-dirty="{{ t('attend_unsaved', n='{n}') }}"
-                data-done="{{ t('attend_saved') }}" data-failed="{{ t('attend_save_failed') }}" data-leave="{{ t('attend_leave') }}">{{ t('attend_hint') }}</span>
-          <button class="btn small primary" type="button" data-attend-submit disabled>{{ t('attend_save') }}</button>
-        </span>
-      {% endif %}
     </div>
     {#- 行事曆：site.js 依 #cal-data 畫；第一次切過去才畫 #}
     <div class="cal" data-calendar data-lang="{{ lang }}" data-today="{{ today }}" data-month="{{ request.query_params.get('month', '') }}"
@@ -116,15 +109,19 @@
     {#- 登入後多一欄「去過」；欄數跟著變 #}
     {%- set cols = 6 if visitor else 5 %}
     {% macro attend_button(p, cls='att-btn') -%}
-      {#- data-saved：資料庫裡的狀態；按了先只改畫面，按「儲存參與場次」才存（site.js）。沒登入的按了去登入 #}
+      {#- 按了就存（site.js）；data-saved 是資料庫裡的狀態，沒存成功時改回去。沒登入的按了去登入。
+          還沒演的（含當天）寫「我要去」，演完自動變成「我去過」（同一筆資料） #}
+      {%- set future = p.event_date >= today %}
+      {%- set on_label, off_label = (t('going_on'), t('going')) if future else (t('attended_on'), t('attended')) %}
       <button type="button" class="{{ cls }} {{ 'on' if p.id in attended }}" data-attend="{{ p.id }}" aria-pressed="{{ 'true' if p.id in attended else 'false' }}"
               data-saved="{{ '1' if p.id in attended else '0' }}" {% if not visitor %}data-login="/auth/login?next={{ current_path | urlencode }}"{% endif %}
-              data-on="{{ t('attended_on') }}" data-off="{{ t('attended') }}">{{ t('attended_on') if p.id in attended else t('attended') }}</button>
+              data-on="{{ on_label }}" data-off="{{ off_label }}" data-failed="{{ t('attend_save_failed') }}">{{ on_label if p.id in attended else off_label }}</button>
     {%- endmacro %}
     {% macro perf_extra(p) %}
       <div class="perf-extra">
         {% if login_available %}{{ attend_button(p) }}{% endif %}
-        <span class="muted small" data-attend-count="{{ p.id }}" data-label="{{ t('fans_attended', n='{n}') }}">{% if attend_counts.get(p.id) %}{{ t('fans_attended', n=attend_counts[p.id]) }}{% endif %}</span>
+        {%- set count_key = 'fans_going' if p.event_date >= today else 'fans_attended' %}
+        <span class="muted small" data-attend-count="{{ p.id }}" data-label="{{ t(count_key, n='{n}') }}">{% if attend_counts.get(p.id) %}{{ t(count_key, n=attend_counts[p.id]) }}{% endif %}</span>
         {% if p.event_date < today %}<a class="small" href="{{ link('/contribute/performance/' ~ p.id ~ '/') }}">{{ t('fix_setlist') if p.setlist else t('add_setlist') }}</a>{% endif %}
       </div>
     {% endmacro %}

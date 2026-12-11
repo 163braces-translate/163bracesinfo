@@ -99,7 +99,7 @@
   D.types.forEach(function (t, i) { typeIndex[t.id] = i; });
   function typeColor(id) { return palColor(typeIndex[id]); }
 
-  // ------------------------------------------------------------ 統計（這一年；聽過的歌只算已經發生的場次，伺服器已經處理）
+  // ------------------------------------------------------------ 統計（這一年勾了的場次，「我要去」也算）
   var cityById = {};
   D.cities.forEach(function (c) { cityById[c.id] = c; });
   var PLACE = HomeRoute.MapPlace(D.map, D.cities), NODES = PLACE.nodes;
