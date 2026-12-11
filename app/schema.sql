@@ -193,7 +193,8 @@ CREATE TABLE IF NOT EXISTS visitors (
     handle          TEXT UNIQUE,                -- 公開個人頁的網址 /fans/<handle>/；空白＝沒開
     profile_public  INTEGER NOT NULL DEFAULT 0, -- 1＝公開去過的場次與喜歡的歌
     banned          INTEGER NOT NULL DEFAULT 0, -- 1＝不能再投稿（已投的跑馬燈也不顯示）
-    home_district   TEXT NOT NULL DEFAULT '',   -- 選填：住的行政區「縣市|行政區」，算移動路線用；粉絲勾了「記在我的帳號」才存
+    home_district   TEXT NOT NULL DEFAULT '',
+    email_reviews   INTEGER NOT NULL DEFAULT 0, -- 1＝投稿審核結果寄信通知我（「我的 → 設定」，後台有開這個選項才看得到）   -- 選填：住的行政區「縣市|行政區」，算移動路線用；粉絲勾了「記在我的帳號」才存
     created_at      TEXT NOT NULL,
     last_login      TEXT
 );

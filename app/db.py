@@ -67,6 +67,10 @@ SETTINGS = {
     "notify_shows": "1",
     "notify_sheets": "1",
     "notify_marquee": "1",
+    "review_mail_option": "0",          # 「我的 → 設定」顯示「投稿審核結果寄信通知我」；關掉就都不寄給投稿者
+    "review_mail_contributions": "1",   # 哪幾種投稿的審核結果要寄
+    "review_mail_shows": "1",
+    "review_mail_sheets": "1",
     "notify_last_sent": "",             # 上一封通知信的時間（10 分鐘內的投稿合成一封）；程式自己用
     "notify_last_error": "",            # 上次寄信失敗的時間與原因，顯示在後台設定頁
 }
@@ -87,6 +91,17 @@ def connect(path=None, readonly=False):
     con.execute("PRAGMA foreign_keys = ON")
     con.execute("PRAGMA busy_timeout = 30000")
     return con
+
+
+def add_column(con, table, column_sql):
+    """補欄位。正式站有兩個程序同時啟動、同時發現少了這個欄位：後加的那個會撞到「欄位已經有了」，當成成功。"""
+    try:
+        con.execute("ALTER TABLE %s ADD COLUMN %s" % (table, column_sql))
+        con.commit()
+    except sqlite3.OperationalError as e:
+        if "duplicate column" not in str(e):
+            raise
+        con.rollback()
 
 
 def init(con):
@@ -113,9 +128,12 @@ def init(con):
     if "replaces_id" not in sheet_cols:
         con.execute("ALTER TABLE sheets ADD COLUMN replaces_id INTEGER REFERENCES sheets(id) ON DELETE SET NULL")
         con.commit()
-    if "home_district" not in [r["name"] for r in con.execute("PRAGMA table_info(visitors)")]:
+    visitor_cols = [r["name"] for r in con.execute("PRAGMA table_info(visitors)")]
+    if "home_district" not in visitor_cols:
         con.execute("ALTER TABLE visitors ADD COLUMN home_district TEXT NOT NULL DEFAULT ''")
         con.commit()
+    if "email_reviews" not in visitor_cols:
+        add_column(con, "visitors", "email_reviews INTEGER NOT NULL DEFAULT 0")
     perf_cols = [r["name"] for r in con.execute("PRAGMA table_info(performances)")]
     if "map_url" not in perf_cols:
         con.execute("ALTER TABLE performances ADD COLUMN map_url TEXT NOT NULL DEFAULT ''")

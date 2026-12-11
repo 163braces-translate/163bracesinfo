@@ -1014,6 +1014,11 @@ SETTING_FIELDS = [
               ("notify_shows", "新演出", "bool"),
               ("notify_sheets", "樂譜（新投稿、修改、要求刪除）", "bool"),
               ("notify_marquee", "跑馬燈留言", "bool")]),
+    ("審核結果寄給投稿者", [("review_mail_option", "在「我的 → 設定」顯示「投稿審核結果寄信通知我」（粉絲自己勾了才寄；關掉就都不寄）",
+                     "bool"),
+                    ("review_mail_contributions", "歌單補充（通過、沒通過）", "bool"),
+                    ("review_mail_shows", "新演出（通過、沒通過）", "bool"),
+                    ("review_mail_sheets", "樂譜（通過、沒通過、下架、要求刪除的結果）", "bool")]),
     ("首頁", [("home_marquee_speed", "跑馬燈速度（每秒捲動幾像素，最少 10）", "int", "數字越大越快，預設 70。"),
               ("home_upcoming_count", "「即將演出」顯示幾場", "int"),
               ("home_recent_count", "沒有即將演出時，改列幾場「最近的演出」", "int", "填 0 就只顯示「目前沒有已公布的演出」。"),
@@ -1081,6 +1086,34 @@ async def settings_save(request: Request, con=Depends(user_required)):
     save_setting_groups(con, form, SETTING_FIELDS)
     con.commit()
     return done("/admin/settings")
+
+
+@router.get("/mail-templates")
+def mail_templates(request: Request, con=Depends(user_required)):
+    """審核結果寄給投稿者的信：範本與預覽。"""
+    values = {k: notify.template(con, k) for k in notify.REVIEW_DEFAULTS}
+    base = str(request.base_url).rstrip("/")
+    previews = [(label, notify.render_review(con, result, notify.SAMPLE["name"], notify.SAMPLE["what_zh"],
+                                             notify.SAMPLE["what_en"], notify.SAMPLE["note"], base, notify.SAMPLE["path"]))
+                for result, label in notify.REVIEW_RESULTS]
+    return page(request, "mail_templates.html", {
+        "nav": "mail-templates", "values": values, "results": notify.REVIEW_RESULTS, "previews": previews,
+        "defaults": notify.REVIEW_DEFAULTS, "option_on": db.get_setting(con, "review_mail_option") == "1",
+        "recipient": notify.recipient(con)})
+
+
+@router.post("/mail-templates")
+async def mail_templates_save(request: Request, con=Depends(user_required)):
+    form = await request.form()
+    for key, default in notify.REVIEW_DEFAULTS.items():
+        value = (form.get(key) or "").replace("\r\n", "\n").strip()[:2000]
+        db.set_setting(con, key, "" if value == default else value)      # 跟預設一樣就存空白：之後預設改了會跟著改
+    con.commit()
+    if form.get("action") == "sample":
+        problem = notify.send_review_sample(con, request)
+        msg = ("範例信沒寄出去：" + problem) if problem else ("已儲存，範例信寄到 " + notify.recipient(con))
+        return RedirectResponse("/admin/mail-templates?msg=" + quote(msg) + "#preview", status_code=303)
+    return done("/admin/mail-templates")
 
 
 @router.post("/settings/notify-test")
@@ -1167,7 +1200,7 @@ def _setlist_lines(con, items):
 
 @router.get("/submissions/contribution/{item_id:int}")
 def contribution_detail(item_id: int, request: Request, con=Depends(user_required)):
-    c = con.execute("SELECT c.*, v.nickname, v.google_name, v.banned, v.email FROM contributions c "
+    c = con.execute("SELECT c.*, v.nickname, v.google_name, v.banned, v.email, v.email_reviews FROM contributions c "
                     "LEFT JOIN visitors v ON v.id = c.visitor_id WHERE c.id = ?", (item_id,)).fetchone() or _404()
     perf = con.execute(Q.PERF_SELECT + " WHERE p.id = ?", (c["performance_id"],)).fetchone()
     payload = json.loads(c["payload_json"])
@@ -1177,7 +1210,7 @@ def contribution_detail(item_id: int, request: Request, con=Depends(user_require
     current = con.execute("SELECT * FROM setlist_items WHERE performance_id = ? ORDER BY position, id",
                           (perf["id"],)).fetchall()
     return page(request, "contribution_detail.html", {
-        "nav": "submissions", "c": c, "perf": perf, "payload": payload, "fields": fields, "label": _visitor_label(c),
+        "nav": "submissions", "c": c, "review_mail_option": notify.review_enabled(con, "contribution"), "perf": perf, "payload": payload, "fields": fields, "label": _visitor_label(c),
         "setlist_old": _setlist_lines(con, current),
         "setlist_new": _setlist_lines(con, payload["setlist"]) if "setlist" in payload else None,
     })
@@ -1208,16 +1241,22 @@ async def contribution_review(item_id: int, request: Request, con=Depends(user_r
     con.execute("UPDATE contributions SET status = ?, admin_note = ?, reviewed_at = ? WHERE id = ?",
                 (status, note, db.now(), item_id))
     con.commit()
+    perf = con.execute("SELECT event_date, event_name FROM performances WHERE id = ?", (c["performance_id"],)).fetchone()
+    what = "%s %s" % (perf["event_date"].replace("-", "/"), perf["event_name"])
+    notify.send_review(con, request, "contribution", c["visitor_id"], status, "「%s」歌單補充" % what, "setlist for %s" % what,
+                       Q.tab_urls(con)["list"] + "#p%d" % c["performance_id"] if status == "approved"
+                       else "/me/?tab=submissions", note)
     return done("/admin/submissions", msg)
 
 
 @router.get("/submissions/show/{item_id:int}")
 def show_submission_detail(item_id: int, request: Request, con=Depends(user_required)):
-    s = con.execute("SELECT s.*, v.nickname, v.google_name, v.banned, v.email FROM show_submissions s "
+    s = con.execute("SELECT s.*, v.nickname, v.google_name, v.banned, v.email, v.email_reviews FROM show_submissions s "
                     "LEFT JOIN visitors v ON v.id = s.visitor_id WHERE s.id = ?", (item_id,)).fetchone() or _404()
     payload = json.loads(s["payload_json"])
     return page(request, "show_submission_detail.html", {
-        "nav": "submissions", "s": s, "p": payload, "label": _visitor_label(s),
+        "nav": "submissions", "s": s, "p": payload, "review_mail_option": notify.review_enabled(con, "show"),
+        "label": _visitor_label(s),
         "setlist": _setlist_lines(con, payload.get("setlist") or []),
         "types": Q.event_types(con), "cities": Q.cities(con),
         # 同一天已經有的演出：避免重複新增
@@ -1238,6 +1277,7 @@ async def show_submission_review(item_id: int, request: Request, con=Depends(use
         con.execute("UPDATE show_submissions SET status = 'rejected', admin_note = ?, reviewed_at = ? WHERE id = ?",
                     (note, db.now(), item_id))
         con.commit()
+        _review_show_mail(con, request, s, "rejected", "/me/?tab=submissions", note)
         return done("/admin/submissions", "已退回")
     if form.get("action") != "approve":
         return done(back, "沒有變更")
@@ -1258,31 +1298,48 @@ async def show_submission_review(item_id: int, request: Request, con=Depends(use
     con.execute("UPDATE show_submissions SET status = 'approved', admin_note = ?, performance_id = ?, reviewed_at = ? "
                 "WHERE id = ?", (note, perf_id, db.now(), item_id))
     con.commit()
+    _review_show_mail(con, request, s, "approved", Q.tab_urls(con)["list"] + "#p%d" % perf_id, note)
     return done("/admin/performances/%d" % perf_id, "已加入演出列表，可以在這裡繼續補資料"
                 + ("。" + map_msg.replace("已儲存，", "") if map_msg else ""))
 
 
+def _review_show_mail(con, request, s, result, path, note):
+    p = json.loads(s["payload_json"])
+    what = "%s %s" % (p["event_date"].replace("-", "/"), p["event_name"])
+    notify.send_review(con, request, "show", s["visitor_id"], result, "新演出「%s」" % what, "new show \"%s\"" % what, path, note)
+
+
+def _review_sheet_mail(con, request, row, result, path, note):
+    song = con.execute("SELECT title FROM songs WHERE id = ?", (row["song_id"],)).fetchone()
+    what = "%s｜%s" % (song["title"] if song else "", row["title"])
+    notify.send_review(con, request, "sheet", row["visitor_id"], result, "樂譜「%s」" % what, "sheet music \"%s\"" % what, path, note)
+
+
 @router.get("/submissions/sheet/{item_id:int}")
 def sheet_detail(item_id: int, request: Request, con=Depends(user_required)):
-    s = con.execute("SELECT s.*, g.title AS song_title, v.nickname, v.google_name, v.banned, v.email FROM sheets s "
+    s = con.execute("SELECT s.*, g.title AS song_title, v.nickname, v.google_name, v.banned, v.email, v.email_reviews FROM sheets s "
                     "JOIN songs g ON g.id = s.song_id LEFT JOIN visitors v ON v.id = s.visitor_id WHERE s.id = ?",
                     (item_id,)).fetchone() or _404()
     files = con.execute("SELECT * FROM sheet_files WHERE sheet_id = ? ORDER BY position", (item_id,)).fetchall()
-    return page(request, "sheet_detail.html", {"nav": "submissions", "s": s, "files": files, "label": _visitor_label(s)})
+    return page(request, "sheet_detail.html", {"nav": "submissions", "s": s, "files": files,
+                                               "review_mail_option": notify.review_enabled(con, "sheet"), "label": _visitor_label(s)})
 
 
 @router.post("/submissions/sheet/{item_id:int}")
 async def sheet_review(item_id: int, request: Request, con=Depends(user_required)):
     form = await request.form()
-    con.execute("SELECT 1 FROM sheets WHERE id = ?", (item_id,)).fetchone() or _404()
+    before = con.execute("SELECT * FROM sheets WHERE id = ?", (item_id,)).fetchone() or _404()
+    note = (form.get("admin_note") or "").strip()[:500]
     # 投稿者要求刪除：整份刪掉（圖檔一起），或不刪（清掉要求，可以寫原因）
     if form.get("action") == "delete":
         V.delete_sheet(con, item_id)
+        if before["delete_requested_at"]:            # 投稿者自己要求的才寄（管理者主動刪的不寄）
+            _review_sheet_mail(con, request, before, "deleted", "/me/?tab=submissions", "")
         return done("/admin/submissions", "已刪除這份樂譜")
     if form.get("action") == "keep":
-        con.execute("UPDATE sheets SET delete_requested_at = NULL, admin_note = ? WHERE id = ?",
-                    ((form.get("admin_note") or "").strip()[:500], item_id))
+        con.execute("UPDATE sheets SET delete_requested_at = NULL, admin_note = ? WHERE id = ?", (note, item_id))
         con.commit()
+        _review_sheet_mail(con, request, before, "kept", "/me/?tab=submissions", note)
         return done("/admin/submissions/sheet/%d" % item_id, "已保留，投稿者可以再要求一次")
     status = {"approve": "approved", "reject": "rejected", "remove": "removed", "restore": "approved"}.get(form.get("action"))
     if not status:
@@ -1301,10 +1358,14 @@ async def sheet_review(item_id: int, request: Request, con=Depends(user_required
         con.execute("DELETE FROM sheets WHERE id = ?", (item_id,))
         con.commit()
         V.remove_unused_media(con, old_files)
+        _review_sheet_mail(con, request, row, "approved", "/sheets/%d/" % orig, note)
         return done("/admin/submissions/sheet/%d" % orig, "修改版已套用到公開的樂譜")
     con.execute("UPDATE sheets SET status = ?, admin_note = ?, reviewed_at = ? WHERE id = ?",
-                (status, (form.get("admin_note") or "").strip()[:500], db.now(), item_id))
+                (status, note, db.now(), item_id))
     con.commit()
+    if form.get("action") in ("approve", "reject", "remove") and row["status"] != status:   # 重新公開（restore）不寄
+        _review_sheet_mail(con, request, row, status, "/sheets/%d/" % item_id if status == "approved"
+                           else "/me/?tab=submissions", note)
     return done("/admin/submissions/sheet/%d" % item_id, {"approved": "已公開", "rejected": "已退回", "removed": "已下架"}[status])
 
 

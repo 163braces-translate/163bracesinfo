@@ -7,7 +7,7 @@
   <a class="btn small" href="/admin/performances/{{ perf.id }}">開啟這場演出</a>
 </div>
 <div class="card">
-  <p><b>投稿者</b>：{{ label }}{% if c.email %} <span class="muted small">{{ c.email }}</span>{% endif %} · <span class="muted small">{{ c.created_at | replace('T', ' ') }}</span></p>
+  <p><b>投稿者</b>：{{ label }}{% if c.email %} <span class="muted small">{{ c.email }}</span>{% endif %}{% if c.email_reviews and review_mail_option %} <span class="chip">審核結果會寄信給投稿者</span>{% endif %} · <span class="muted small">{{ c.created_at | replace('T', ' ') }}</span></p>
   <p><b>資料來源</b>：{{ payload.source }}</p>
   {% if payload.message %}<p><b>留言</b>：{{ payload.message }}</p>{% endif %}
   {% if c.status != 'pending' %}<p class="flash">狀態：{{ {'approved': '已套用', 'rejected': '已退回'}[c.status] }}{% if c.admin_note %}（{{ c.admin_note }}）{% endif %}</p>{% endif %}

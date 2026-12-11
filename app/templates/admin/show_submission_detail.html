@@ -8,7 +8,7 @@
   {% if s.performance_id %}<a class="btn small" href="/admin/performances/{{ s.performance_id }}">開啟建立的演出</a>{% endif %}
 </div>
 <div class="card">
-  <p><b>投稿者</b>：{{ label }}{% if s.email %} <span class="muted small">{{ s.email }}</span>{% endif %} · <span class="muted small">{{ s.created_at | replace('T', ' ') }}</span></p>
+  <p><b>投稿者</b>：{{ label }}{% if s.email %} <span class="muted small">{{ s.email }}</span>{% endif %}{% if s.email_reviews and review_mail_option %} <span class="chip">審核結果會寄信給投稿者</span>{% endif %} · <span class="muted small">{{ s.created_at | replace('T', ' ') }}</span></p>
   <p><b>資料來源</b>：{{ p.source }}</p>
   {% if p.message %}<p><b>留言</b>：{{ p.message }}</p>{% endif %}
   {% if s.status != 'pending' %}<p class="flash">狀態：{{ {'approved': '已加入演出列表', 'rejected': '已退回'}[s.status] }}{% if s.admin_note %}（{{ s.admin_note }}）{% endif %}</p>{% endif %}

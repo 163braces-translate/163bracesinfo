@@ -64,7 +64,7 @@ def T(request, key, **kw):
 
 # ==================================================================== 預設頁面
 PRIVACY_ZH = """<h2>我們存了什麼</h2>
-<p>用 Google 帳號登入時，我們只會從 Google 取得：帳號 ID、email、名字、大頭貼。email 只用來辨識帳號，不會公開、不會寄信給你。</p>
+<p>用 Google 帳號登入時，我們只會從 Google 取得：帳號 ID、email、名字、大頭貼。email 只用來辨識帳號，不會公開。只有你在「我的 → 設定」勾選「投稿審核結果寄信通知我」，我們才會在你的投稿審核完時寄信給你，不會寄其他信；取消勾選就不再寄。</p>
 <p>你在網站上記錄的「去過的場次」「喜歡的歌」、投稿的跑馬燈、演出補充與樂譜，會跟你的帳號一起存在本站的資料庫。</p>
 <p>「回顧」與「我的足跡」裡選的住的地方（行政區，或你輸入的地點；座標只取到約 1 公里），預設只記在你的瀏覽器；勾選「記在我的帳號」才會存到本站，取消勾選就會刪除。</p>
 <p>網站使用 Google Analytics 統計瀏覽人數與熱門頁面（會在你的瀏覽器存放 Google 的 Cookie），我們只看匿名的整體數字。</p>
@@ -77,7 +77,7 @@ PRIVACY_ZH = """<h2>我們存了什麼</h2>
 <p>網站上的樂譜皆為粉絲自行採譜，非官方版本。權利人如需下架，請來信，我們會盡快處理。</p>"""
 
 PRIVACY_EN = """<h2>What we store</h2>
-<p>When you sign in with Google we only receive your account ID, email, name and profile picture. Your email is used to identify your account; it is never shown publicly and we never email you.</p>
+<p>When you sign in with Google we only receive your account ID, email, name and profile picture. Your email is used to identify your account and is never shown publicly. We only email you if you tick "Email me when my submissions are reviewed" in My page → Settings, and then only to tell you the result of a review; untick it to stop.</p>
 <p>The shows you attended, songs you like, and anything you submit (ticker messages, show details, sheet music) are stored with your account.</p>
 <p>Where you live as you set it in Recap and My shows (a district, or a place you enter, rounded to about 1 km) stays in your browser unless you tick "Remember on my account"; untick it to delete it from the site.</p>
 <p>We use Google Analytics to count visits and see which pages are popular (it sets Google cookies in your browser); we only look at anonymous totals.</p>
@@ -462,7 +462,13 @@ def me_page(request: Request, con=Depends(get_con)):
         "choices": contribute_choices(con) if tab == "submissions" else None,
         "recap": recap_data(con, lang, visitor) if tab == "recap" else None,
         "tabs": tabs, "guest_until": V.guest_expires(visitor).strftime("%Y/%m/%d %H:%M") if V.is_guest(visitor) else None,
+        "review_mail_option": review_mail_shown(con, visitor),
     }, page={"title": "我的", "title_en": "My page"})
+
+
+def review_mail_shown(con, visitor):
+    """「投稿審核結果寄信通知我」要不要顯示：後台有開、不是訪客、有 email。"""
+    return (db.get_setting(con, "review_mail_option") == "1" and not V.is_guest(visitor) and bool(visitor["email"]))
 
 
 @router.post("/me/marquee/{post_id:int}/delete")
@@ -529,8 +535,10 @@ async def me_settings(request: Request, con=Depends(get_con)):
         handle = V.check_handle(handle, privileged=same or is_admin(request, con)) if handle else None
         if public and not handle:
             raise V.LoginError("要公開個人頁，請先設定個人頁網址。")
-        con.execute("UPDATE visitors SET nickname = ?, handle = ?, profile_public = ? WHERE id = ?",
-                    (nickname, handle, public, visitor["id"]))
+        # 沒顯示勾選時（後台關掉）維持原本的選擇，之後再打開不用重勾
+        mails = (1 if form.get("email_reviews") else 0) if review_mail_shown(con, visitor) else visitor["email_reviews"]
+        con.execute("UPDATE visitors SET nickname = ?, handle = ?, profile_public = ?, email_reviews = ? WHERE id = ?",
+                    (nickname, handle, public, mails, visitor["id"]))
         con.commit()
     except V.LoginError as e:
         return RedirectResponse(back + "&msg=" + quote(str(e)), status_code=303)

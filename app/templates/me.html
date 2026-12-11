@@ -222,6 +222,10 @@
     <div class="slug-row"><span class="muted">/fans/</span><input type="text" id="handle" name="handle" maxlength="30" value="{{ visitor.handle or '' }}"><span class="muted">/</span></div>
     <label class="check-row"><input type="checkbox" name="profile_public" value="1" {{ 'checked' if visitor.profile_public }}> {{ t('profile_public') }}</label>
     {% endif %}
+    {% if review_mail_option %}
+    <label class="check-row"><input type="checkbox" name="email_reviews" value="1" {{ 'checked' if visitor.email_reviews }}> {{ t('email_reviews') }}</label>
+    <p class="small muted">{{ t('email_reviews_help', email=visitor.email) }}</p>
+    {% endif %}
     <button class="btn primary" type="submit">{{ t('save') }}</button>
   </form>
   <form class="card settings-form danger-zone" method="post" action="/me/delete">

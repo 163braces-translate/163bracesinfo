@@ -7,7 +7,7 @@
 <p class="flash">這是投稿者修改後的版本。核准後會取代<a href="/admin/submissions/sheet/{{ s.replaces_id }}">目前公開的版本</a>；退回的話，原本的版本照樣公開。</p>
 {% endif %}
 <div class="card">
-  <p><b>投稿者</b>：{{ label }}{% if s.email %} <span class="muted small">{{ s.email }}</span>{% endif %} · 署名方式：{{ {'google': 'Google 帳號名', 'nickname': '暱稱', 'anonymous': '匿名'}[s.name_mode] }} · <span class="muted small">{{ s.created_at | replace('T', ' ') }}</span></p>
+  <p><b>投稿者</b>：{{ label }}{% if s.email %} <span class="muted small">{{ s.email }}</span>{% endif %}{% if s.email_reviews and review_mail_option %} <span class="chip">審核結果會寄信給投稿者</span>{% endif %} · 署名方式：{{ {'google': 'Google 帳號名', 'nickname': '暱稱', 'anonymous': '匿名'}[s.name_mode] }} · <span class="muted small">{{ s.created_at | replace('T', ' ') }}</span></p>
   <p><b>演奏影片</b>：{% if s.video_url %}<a href="{{ s.video_url }}" target="_blank" rel="noopener">{{ s.video_url }}</a>{% else %}<span class="muted">沒附</span>{% endif %}</p>
   <p class="muted small">投稿者已勾選「這是我自己採的譜」。</p>
   <p class="flash">狀態：{{ {'pending': '待審', 'approved': '公開中', 'rejected': '已退回', 'removed': '已下架'}[s.status] }}{% if s.admin_note %}（{{ s.admin_note }}）{% endif %}</p>

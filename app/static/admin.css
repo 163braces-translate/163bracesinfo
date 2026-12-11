@@ -319,3 +319,6 @@ a.ttitle:hover { color: var(--primary); }
 .venue-table .venue-link-cell { min-width: 280px; width: 50%; }
 .venue-table .venue-link-cell input[type=text] { width: 100%; }
 .sticky-actions { position: sticky; bottom: 0; padding: 12px 0; background: linear-gradient(transparent, var(--bg) 35%); text-align: right; }
+
+/* 審核結果的信：預覽 */
+.mail-preview { white-space: pre-wrap; font-family: inherit; background: var(--bg, #f6f7f9); border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; font-size: 14px; line-height: 1.7; margin: 8px 0 14px; }
