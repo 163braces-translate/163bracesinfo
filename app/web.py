@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from fastapi.templating import Jinja2Templates
 
-from . import db, i18n, maps, navigation, queries as Q, visitors
+from . import auth, db, i18n, maps, navigation, queries as Q, visitors
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET_VERSION = str(int(max(os.path.getmtime(os.path.join(HERE, "static", f))
@@ -104,3 +104,9 @@ def current_visitor(request, con):
     if not hasattr(request.state, "visitor"):
         request.state.visitor = visitors.current_visitor(con, request.cookies.get(visitors.COOKIE))
     return request.state.visitor
+
+
+def previewing(request, con):
+    """從後台按「預覽」打開的（網址帶 ?preview=1，而且有登入後台）：沒上線的頁面也顯示。
+    其他時候就算登入了後台，前台也跟訪客看到的一模一樣，方便確認上線後的樣子。"""
+    return request.query_params.get("preview") == "1" and bool(auth.current_user(con, request.cookies.get(auth.COOKIE)))

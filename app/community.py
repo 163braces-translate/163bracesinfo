@@ -23,7 +23,7 @@ from starlette.datastructures import QueryParams
 
 from . import auth, db, i18n, maps, notify, queries as Q, taiwan, visitors as V
 from .admin import same_origin
-from .web import current_visitor, get_con, lang_of, render
+from .web import current_visitor, get_con, lang_of, previewing, render
 
 router = APIRouter()
 
@@ -905,9 +905,11 @@ def sheets_for_songs(con, lang, song_ids, statuses=("approved",)):
 
 @router.get("/sheets/{sheet_id:int}/")
 def sheet_page(sheet_id: int, request: Request, con=Depends(get_con)):
-    """一份樂譜的頁面：圖、文字譜、演奏影片、讚。只有公開中的看得到。"""
+    """一份樂譜的頁面：圖、文字譜、演奏影片、讚。只有公開中的看得到；從後台按「預覽」（?preview=1）也看得到還沒公開的。"""
     lang = lang_of(request)
-    found = sheets_for_songs(con, lang, [r[0] for r in con.execute("SELECT song_id FROM sheets WHERE id = ?", (sheet_id,))])
+    statuses = ("approved", "pending", "rejected", "removed") if previewing(request, con) else ("approved",)
+    found = sheets_for_songs(con, lang, [r[0] for r in con.execute("SELECT song_id FROM sheets WHERE id = ?", (sheet_id,))],
+                             statuses)
     sheet = next((s for s in found if s["id"] == sheet_id), None) or _404()
     song = con.execute(Q.SONG_SELECT + " WHERE g.id = ?", (sheet["song_id"],)).fetchone()
     visitor = current_visitor(request, con)
@@ -1102,6 +1104,7 @@ async def save_sheet(request, con, visitor, song_id, original, current=None):
         return fail("sheet_too_many", n=SHEET_MAX_FILES)
     if video and urlparse(video).scheme not in ("http", "https"):
         return fail("sheet_bad_video")
+    video = Q.resolve_share_link(video) if video else ""     # Threads／IG 的分享短網址嵌不出來，換成真正的貼文網址
     new_row = not current                              # 新投稿，或公開中的樂譜第一次修改
     if new_row and V.over_daily_limit(con, "sheet", visitor["id"]):
         return fail("daily_limit", n=V.DAILY_LIMITS["sheet"])

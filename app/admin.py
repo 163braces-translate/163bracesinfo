@@ -1321,8 +1321,30 @@ def sheet_detail(item_id: int, request: Request, con=Depends(user_required)):
                     "JOIN songs g ON g.id = s.song_id LEFT JOIN visitors v ON v.id = s.visitor_id WHERE s.id = ?",
                     (item_id,)).fetchone() or _404()
     files = con.execute("SELECT * FROM sheet_files WHERE sheet_id = ? ORDER BY position", (item_id,)).fetchall()
-    return page(request, "sheet_detail.html", {"nav": "submissions", "s": s, "files": files,
+    video = s["video_url"]
+    if video and Q.is_share_link(video):                # 這個功能之前投稿的分享短網址：換成真正的貼文網址才嵌得出來
+        resolved = Q.resolve_share_link(video)
+        if resolved != video:
+            con.execute("UPDATE sheets SET video_url = ? WHERE id = ?", (resolved, item_id))
+            con.commit()
+            s = dict(s, video_url=resolved)
+            video = resolved
+    return page(request, "sheet_detail.html", {"nav": "submissions", "s": s, "files": files, "video_shown": _video_shown(video),
                                                "review_mail_option": notify.review_enabled(con, "sheet"), "label": _visitor_label(s)})
+
+
+def _video_shown(url):
+    """前台會怎麼顯示這個影片網址（給審核的人看）。"""
+    if not url:
+        return ""
+    if Q.youtube_id(url):
+        return "會嵌入 YouTube 播放器"
+    found = Q.social_embed(url)
+    if found:
+        return "會嵌入 %s %s" % (Q.SOCIAL_NAMES[found[0]], "影片" if found[0] == "facebook_video" else "貼文")
+    if Q.is_share_link(url):
+        return "分享短網址，轉不出真正的貼文網址：前台只會顯示成連結"
+    return "認不出是哪個平台：前台只會顯示成連結"
 
 
 @router.post("/submissions/sheet/{item_id:int}")

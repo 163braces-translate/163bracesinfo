@@ -8,7 +8,9 @@ import random
 import re
 import statistics
 from collections import Counter, defaultdict
-from urllib.parse import urlsplit, urlunsplit
+import urllib.error
+import urllib.request
+from urllib.parse import urljoin, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from . import db
@@ -62,6 +64,8 @@ def social_embed(url):
     for kind, host_re, path_re, build in _SOCIAL_RULES:
         if not re.fullmatch(host_re, host):
             continue
+        if build and is_share_link(url):               # Threads、IG 還沒轉成真正網址的短網址：嵌不出來，顯示成連結
+            return None
         m = re.match(path_re, u.path)
         if not m:
             return None
@@ -72,6 +76,52 @@ def social_embed(url):
         video = host == "fb.watch" or re.search(r"/(?:videos?|watch|reel|share/[vr])(?:/|$)", u.path)
         return ("facebook_video" if video else "facebook"), clean
     return None
+
+
+def is_share_link(url):
+    """分享短網址：threads.com/share/…、threads.com/t/…、instagram.com/share/…、facebook.com/share/…、fb.watch/…
+    要點開才會轉到真正的貼文網址，官方嵌入程式認不得。"""
+    try:
+        u = urlsplit((url or "").strip())
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    if host == "fb.watch":
+        return True
+    if re.fullmatch(r"(?:www\.)?(?:threads\.(?:net|com)|instagram\.com)|(?:(?:www|m|web|mbasic)\.)?facebook\.com", host):
+        return bool(re.match(r"/share/|/t/" if host.endswith(("threads.net", "threads.com")) else r"/share/", u.path))
+    return False
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):     # 不自動跟過去，自己一步一步看轉到哪
+        return None
+
+
+_no_redirect = urllib.request.build_opener(_NoRedirect)
+
+
+def resolve_share_link(url):
+    """分享短網址 → 真正的貼文網址（跟著轉址走，最多 4 次）。不是短網址、連不上、或轉到登入頁之類的，就原樣回傳。
+    投稿存檔、後台核准時用，所以前台不用每次去問。"""
+    cur = url
+    for _ in range(4):
+        if not is_share_link(cur):
+            break
+        req = urllib.request.Request(cur, headers={"User-Agent": "163braces-info"})
+        try:
+            with _no_redirect.open(req, timeout=6):
+                break                                   # 沒有轉址
+        except urllib.error.HTTPError as e:
+            if e.code not in (301, 302, 303, 307, 308) or not e.headers.get("Location"):
+                break
+            cur = urljoin(cur, e.headers["Location"])
+        except (urllib.error.URLError, OSError, ValueError):
+            break
+    if cur == url or is_share_link(cur) or re.search(r"/(?:login|checkpoint|accounts)\b", urlsplit(cur).path):
+        return url
+    found = social_embed(cur)
+    return found[1] if found else url
 
 
 SOCIAL_NAMES = {"instagram": "Instagram", "threads": "Threads", "facebook": "Facebook", "facebook_video": "Facebook"}
