@@ -88,6 +88,64 @@ window.doughnutTopLabels = {
     yt.classList.add("playing");
   });
 
+  // ---- Instagram／Threads／Facebook：卡片捲到畫面附近就換成官方嵌入碼、載入官方程式（它們會換成貼文並自己調高度）
+  function loadScript(src, onload) {
+    var s = document.createElement("script");
+    s.async = true; s.src = src;
+    if (onload) s.onload = onload;
+    document.body.appendChild(s);
+  }
+  function permalinkBlock(cls, attrs, url) {
+    var q = document.createElement("blockquote"), a = document.createElement("a");
+    q.className = cls;
+    Object.keys(attrs).forEach(function (k) { q.setAttribute(k, attrs[k]); });
+    a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = url;
+    q.appendChild(a);
+    return q;
+  }
+  function loadEmbed(box) {
+    if (box.classList.contains("loaded")) return;
+    var kind = box.dataset.embed, url = box.dataset.embedUrl, btn = $(".social-load", box);
+    box.classList.add("loaded");
+    if (btn) box.removeChild(btn);
+    if (kind === "instagram") {
+      box.appendChild(permalinkBlock("instagram-media", {"data-instgrm-permalink": url, "data-instgrm-version": "14",
+                                                         "data-instgrm-captioned": ""}, url));
+      if (window.instgrm) window.instgrm.Embeds.process();
+      else loadScript("https://www.instagram.com/embed.js");
+    } else if (kind === "threads") {
+      box.appendChild(permalinkBlock("text-post-media", {"data-text-post-permalink": url, "data-text-post-version": "0"}, url));
+      loadScript("https://www.threads.com/embed.js");
+    } else {
+      // Facebook 外掛的寬度要 350～750px，量容器的寬度給它
+      var div = document.createElement("div");
+      div.className = kind === "facebook_video" ? "fb-video" : "fb-post";
+      div.setAttribute("data-href", url);
+      div.setAttribute("data-width", String(Math.max(350, Math.min(750, box.clientWidth || 480))));
+      div.setAttribute("data-show-text", "true");
+      box.appendChild(div);
+      if (window.FB) window.FB.XFBML.parse(box);
+      else {
+        if (!$("#fb-root")) { var root = document.createElement("div"); root.id = "fb-root"; document.body.insertBefore(root, document.body.firstChild); }
+        loadScript("https://connect.facebook.net/" + (document.documentElement.lang === "en" ? "en_US" : "zh_TW") + "/sdk.js#xfbml=1&version=v21.0");
+      }
+    }
+  }
+  var embeds = $$(".social-embed[data-embed]");
+  if (embeds.length && "IntersectionObserver" in window) {
+    var seen = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) { seen.unobserve(en.target); loadEmbed(en.target); } });
+    }, {rootMargin: "400px 0px"});
+    embeds.forEach(function (box) { seen.observe(box); });
+  } else {
+    embeds.forEach(loadEmbed);
+  }
+  // 卡片本身也還能點（自動載入之前、或上面沒跑到時）
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest(".social-load");
+    if (btn) loadEmbed(btn.parentElement);
+  });
+
   // ---- 首頁：換一首
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-another]");

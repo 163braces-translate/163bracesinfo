@@ -698,6 +698,21 @@ label.field { display: block; font-size: .85rem; color: var(--muted); margin-bot
 .sheet-page h1 { margin-bottom: 4px; }
 .sheet-page .like-btn { margin-top: 12px; }
 .sheet-video { max-width: 480px; margin: 10px 0; }
+/* Instagram／Threads／Facebook：點之前的卡片；點了之後放官方的嵌入（它們自己決定高度） */
+.social-embed { max-width: 540px; }
+.social-embed.loaded { min-height: 120px; }
+.social-embed iframe { max-width: 100%; }
+.social-embed .text-post-media-registered { display: none; }  /* Threads 換成 iframe 後留下的原始區塊 */
+.social-load {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; aspect-ratio: 4 / 3; border: 0; border-radius: 12px; cursor: pointer; color: #fff; font: inherit;
+}
+.social-load .social-site { font-size: 1.3rem; font-weight: 600; }
+.social-load .social-cta { font-size: .9rem; opacity: .9; }
+.social-load:hover .social-cta { text-decoration: underline; }
+.social-instagram { background: linear-gradient(45deg, #f09433, #dc2743 50%, #bc1888); }
+.social-threads { background: #101010; }
+.social-facebook { background: #1877f2; }
 .sheet-img { display: block; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); margin: 10px 0; }
 .sheet-text { white-space: pre; overflow-x: auto; background: var(--surface-2); border-radius: 10px; padding: 12px 14px; margin: 10px 0 0; }
 

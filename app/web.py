@@ -17,7 +17,8 @@ ASSET_VERSION = str(int(max(os.path.getmtime(os.path.join(HERE, "static", f))
 
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 templates.env.globals.update(image_url=Q.image_url, page_url=Q.page_url, song_cover_id=Q.song_cover_id,
-                             asset_version=ASSET_VERSION, youtube_id=Q.youtube_id)
+                             asset_version=ASSET_VERSION, youtube_id=Q.youtube_id,
+                             social_embed=Q.social_embed, social_names=Q.SOCIAL_NAMES)
 
 
 def venue_url(p):

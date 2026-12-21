@@ -8,6 +8,7 @@ import random
 import re
 import statistics
 from collections import Counter, defaultdict
+from urllib.parse import urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from . import db
@@ -37,6 +38,43 @@ def color(i):
 def youtube_id(url):
     m = re.search(r"(?:youtu\.be/|v=|/embed/|/shorts/|/live/)([\w-]{11})", url or "")
     return m.group(1) if m else ""
+
+
+# 社群貼文：網址整理成官方嵌入程式認得的標準網址 → (平台, 網址)；認不得就回傳 None（頁面上顯示成一般連結）
+_SOCIAL_RULES = (
+    ("instagram", r"(?:www\.)?(?:instagram\.com|instagr\.am)", r"^/(?:[\w.]+/)?(p|reels?|tv)/([\w-]+)",
+     lambda m: "https://www.instagram.com/%s/%s/" % ("reel" if m.group(1).startswith("reel") else m.group(1), m.group(2))),
+    ("threads", r"(?:www\.)?threads\.(?:net|com)", r"^/@([\w.]+)/post/([\w-]+)",
+     lambda m: "https://www.threads.com/@%s/post/%s" % (m.group(1), m.group(2))),
+    ("facebook", r"(?:(?:www|m|web|mbasic)\.)?facebook\.com|fb\.watch", r"^/.+",
+     None),
+)
+
+
+def social_embed(url):
+    try:
+        u = urlsplit((url or "").strip())
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https"):
+        return None
+    host = (u.hostname or "").lower()
+    for kind, host_re, path_re, build in _SOCIAL_RULES:
+        if not re.fullmatch(host_re, host):
+            continue
+        m = re.match(path_re, u.path)
+        if not m:
+            return None
+        if build:
+            return kind, build(m)
+        # Facebook：網址照原樣交給官方外掛（只把手機版網域換成 www）；影片、Reels 用影片外掛，其他當貼文
+        clean = urlunsplit(("https", "fb.watch" if host == "fb.watch" else "www.facebook.com", u.path, u.query, ""))
+        video = host == "fb.watch" or re.search(r"/(?:videos?|watch|reel|share/[vr])(?:/|$)", u.path)
+        return ("facebook_video" if video else "facebook"), clean
+    return None
+
+
+SOCIAL_NAMES = {"instagram": "Instagram", "threads": "Threads", "facebook": "Facebook", "facebook_video": "Facebook"}
 
 
 def image_url(image_id, width=600):
