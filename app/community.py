@@ -341,7 +341,18 @@ def recap_data(con, lang, visitor):
         shows.append({"d": p["event_date"], "t": p["event_type_id"], "c": p["city_id"], "songs": keys,
                       "ll": [p["lng"], p["lat"]] if p["lat"] is not None else None})     # 場地座標；沒有的話用縣市中心
     logo = db.get_setting(con, "replay_logo_id")
+    pick = []
+    if not shows:
+        # 一場都沒勾：回顧頁直接列出這一年的場次讓他補勾（其實有去、只是沒勾的人最多）；
+        # 有喜歡的歌就先給「雲端粉絲版」回顧（喜歡的歌＋自己寫的一段話）
+        today = Q.today()
+        for p in con.execute(Q.PERF_SELECT + " WHERE p.event_date BETWEEN ? AND ? ORDER BY p.event_date, p.id",
+                             ("%d-01-01" % year, "%d-12-31" % year)):
+            pick.append({"id": p["id"], "date": p["event_date"], "month": p["event_date"][5:7], "future": p["event_date"] >= today,
+                         "name": i18n.tr(lang, p, "event_name"), "city": i18n.tr(lang, p, "city_name"),
+                         "venue": i18n.tr(lang, p, "venue")})
     return {
+        "pick": pick,
         "year": year, "shows_url": Q.tab_urls(con)["list"], "shows": shows, "titles": titles, "today": Q.today(),
         "types": [{"id": t["id"], "name": i18n.tr(lang, t, "name"), "color": Q.color(i)}
                   for i, t in enumerate(Q.event_types(con))],

@@ -8,6 +8,7 @@ from functools import partial
 from urllib.parse import quote
 
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 
 from . import auth, db, i18n, maps, navigation, queries as Q, visitors
 
@@ -29,6 +30,14 @@ def venue_url(p):
 
 
 templates.env.globals["venue_url"] = venue_url
+
+
+def lines(text):
+    """文字裡的 \n 換成 <br>（其他字照樣跳脫）。i18n 裡想換行的地方打 \n，模板用 {{ t('…') | lines }}。"""
+    return Markup("<br>").join(escape(part) for part in str(text).split("\n"))
+
+
+templates.env.filters["lines"] = lines
 
 
 def get_con():

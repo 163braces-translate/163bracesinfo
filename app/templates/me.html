@@ -44,30 +44,73 @@
 {% elif tab == 'recap' %}
   {#- 回顧：後台設定的那一年，像 IG 限動一樣一頁一頁播放（static/recap.js）；最後一頁是可以存的分享圖。
       可以改的只有主色、背景照片、住的地方，都只在瀏覽器裡用 #}
-  {% if not recap.shows %}
-  <p class="empty">{{ t('recap_empty', year=recap.year) }} <a href="{{ link(recap.shows_url) }}">{{ t('recap_go_shows') }}</a></p>
-  {% else %}
+  {#- 這一年一場都沒勾：列出這一年的場次直接補勾（pick_list）。有喜歡的歌的話，上面先給「雲端粉絲版」回顧（fan） #}
+  {%- set fan = not recap.shows and recap.likes %}
+  {%- macro pick_list() %}
+  <section class="card recap-pick" id="recap-pick">
+    <h2>{{ t('recap_pick_h', year=recap.year) }}</h2>
+    {% if recap.pick %}
+      <p class="small muted">{{ t('recap_pick_help') }}</p>
+      {% for month, rows in recap.pick | groupby('month') %}
+        <h3 class="recap-pick-month">{{ t('recap_month', m=month | int) }}</h3>
+        <ul class="recap-pick-list">
+          {% for p in rows %}
+            {%- set on_label, off_label = (t('going_on'), t('going')) if p.future else (t('attended_on'), t('attended')) %}
+            <li>
+              <span class="recap-pick-date">{{ p.date[5:] | replace('-', '/') }}</span>
+              <span class="recap-pick-name">{{ p.name }}<span class="small muted"> · {{ p.city }}{% if p.venue %} · {{ p.venue }}{% endif %}</span></span>
+              <button type="button" class="att-btn" data-attend="{{ p.id }}" aria-pressed="false" data-saved="0"
+                      data-on="{{ on_label }}" data-off="{{ off_label }}" data-failed="{{ t('attend_save_failed') }}">{{ off_label }}</button>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endfor %}
+      <p class="recap-pick-done" data-recap-ready hidden><a class="btn primary" href="{{ link('/me/?tab=recap') }}">{{ t('recap_pick_done') }}</a></p>
+    {% else %}
+      <p class="small muted">{{ t('recap_pick_none', year=recap.year) }}</p>
+    {% endif %}
+  </section>
+  {%- endmacro %}
+  {% if not recap.shows and not recap.likes %}
   <section class="recap-banner">
     <div class="recap-banner-text">
       <p class="recap-kicker">{{ t('recap_kicker', year=recap.year) }}</p>
+      <h2>{{ t('recap_none_h', year=recap.year) }}</h2>
+      <p class="muted">{{ t('recap_none_desc', year=recap.year) | lines }}</p>
+      <p class="small muted" style="margin: 10px 0 0">{{ t('recap_none_likes') }} <a href="{{ link(lyrics_prefix) }}">{{ t('recap_todo_likes_go') }}</a></p>
+    </div>
+    <span class="recap-banner-year" aria-hidden="true">{{ recap.year }}</span>
+  </section>
+  {{ pick_list() }}
+  {% else %}
+  <section class="recap-banner">
+    <div class="recap-banner-text">
+      <p class="recap-kicker">{{ t('recap_fan_kicker', year=recap.year) if fan else t('recap_kicker', year=recap.year) }}</p>
       <h2>{{ t('recap_banner', name=recap.name, year=recap.year) }}</h2>
-      <p class="muted">{{ t('recap_banner_desc') }}</p>
+      <p class="muted">{{ (t('recap_fan_desc') if fan else t('recap_banner_desc')) | lines }}</p>
       <button class="btn primary recap-play" type="button" id="recap-play">{{ t('recap_play') }}</button>
     </div>
     <span class="recap-banner-year" aria-hidden="true">{{ recap.year }}</span>
   </section>
   <p class="small muted">{{ t('recap_intro', year=recap.year) }}</p>
-  {#- 提醒：還沒取暱稱（分享圖上會是 Google 名字）、還沒填住的地方（住的地方可能只記在瀏覽器，由 recap.js 決定要不要顯示） #}
+  {#- 提醒：還沒取暱稱（分享圖上會是 Google 名字）、還沒選喜歡的歌（回顧裡就少一頁）、還沒填住的地方（住的地方可能只記在瀏覽器，由 recap.js 決定要不要顯示） #}
   <ul class="recap-todo" id="recap-todo" hidden>
+    {% if fan %}<li data-todo="shows">{{ t('recap_todo_shows', year=recap.year) }} <a href="#recap-pick">{{ t('recap_todo_shows_go') }}</a></li>
+    {#- 「想說的話」只存在瀏覽器：有沒有填由 recap.js 決定要不要顯示 #}
+    <li data-todo="msg" hidden>{{ t('recap_todo_msg') }} <a href="#recap-msg" id="recap-todo-msg">{{ t('recap_todo_msg_go') }}</a></li>{% endif %}
     {% if not recap.has_nickname %}<li data-todo="name">{{ t('recap_todo_name', name=recap.name) }} <a href="{{ link('/me/?tab=settings') }}#nickname">{{ t('recap_todo_name_go') }}</a></li>{% endif %}
+    {% if not recap.likes %}<li data-todo="likes">{{ t('recap_todo_likes') }} <a href="{{ link(lyrics_prefix) }}">{{ t('recap_todo_likes_go') }}</a></li>{% endif %}
     <li data-todo="home" hidden>{{ t('recap_todo_home') }} <a href="#recap-home" id="recap-todo-home">{{ t('recap_todo_home_go') }}</a></li>
   </ul>
   <div class="recap">
     <div class="recap-controls">
       {#- 背景：單色（網站的藍色，可以換主色）或自己的照片；照片只在瀏覽器裡用，不上傳 #}
       <section class="card" id="recap-bg">
+        {#- 雲端粉絲版只有一種版面：選單留著（recap.js 要用）但藏起來 #}
+        <div {{ 'hidden' if fan }}>
         <h2>{{ t('recap_layout') }}</h2>
         <div class="recap-themes" id="recap-layouts" role="radiogroup" aria-label="{{ t('recap_layout') }}"></div>
+        </div>
         <span class="field">{{ t('recap_style') }}</span>
         <div class="recap-themes" id="recap-themes" role="radiogroup" aria-label="{{ t('recap_style') }}"></div>
         <div id="recap-color-box">
@@ -93,7 +136,14 @@
           <input type="range" id="recap-veil" min="0" max="60" step="5" value="0">
         </div>
       </section>
-      <section class="card" id="recap-home">
+      {% if fan %}
+      <section class="card" id="recap-msg">
+        <h2><label for="recap-msg-in">{{ t('recap_msg') }}</label></h2>
+        <textarea id="recap-msg-in" rows="2" maxlength="100" placeholder="{{ t('recap_msg_ph') }}"></textarea>
+        <p class="small muted" style="margin: 6px 0 0">{{ t('recap_msg_help') }} <span id="recap-msg-count" aria-live="polite"></span></p>
+      </section>
+      {% endif %}
+      <section class="card" id="recap-home" {{ 'hidden' if fan }}>
         <h2>{{ t('recap_home') }}</h2>
         <div class="date-row">
           <select id="recap-county" aria-label="{{ t('recap_county') }}"><option value="">{{ t('recap_county') }}</option></select>
@@ -111,13 +161,13 @@
     <div class="recap-main">
       <h2 class="recap-preview-title">{{ t('recap_preview') }}</h2>
       <div class="recap-stage"><canvas id="recap-canvas" width="1080" height="1920" role="img" aria-label="{{ t('recap_preview') }}"></canvas></div>
-      <p class="small muted recap-preview-help">{{ t('recap_preview_help') }}</p>
+      <p class="small muted recap-preview-help">{{ t('recap_preview_help') | lines }}</p>
       <button class="btn" type="button" id="recap-download">{{ t('recap_download') }}</button>
-      <p class="small muted recap-preview-help">{{ t('recap_save_help') }}</p>
+      <p class="small muted recap-preview-help">{{ t('recap_save_help') | lines }}</p>
     </div>
   </div>
   <script type="application/json" id="recap-data">{{ dict(recap, lang=lang, districts="/static/tw-districts.json?v=" ~ asset_version, text={
-    "title": t('recap_title', name='{name}'), "footer": t('recap_footer'),
+    "title": t('recap_title', name='{name}'),
     "months": t('recap_by_month'), "types": t('fp_by_type'), "cities": t('recap_by_city'), "map": t('fp_map'),
     "routes": t('recap_routes'), "home": t('recap_home_dot'), "km_short": t('recap_km_short', km='{km}'),
     "heard": t('fp_heard'), "likes": t('tab_likes'), "n_shows": t('recap_n_shows'), "n_songs": t('recap_n_songs'),
@@ -139,7 +189,10 @@
     "tk_city": t('tk_city'), "tk_type": t('tk_type'), "tk_songs": t('tk_songs'), "tk_km": t('tk_km'), "tk_u_city": t('tk_u_city'),
     "tk_u_type": t('tk_u_type'), "tk_u_songs": t('tk_u_songs'), "tk_u_km": t('tk_u_km'), "tk_setlist": t('tk_setlist'), "tk_likes": t('tk_likes'),
     "tk_monthly": t('tk_monthly'), "ps_title": t('ps_title'), "ps_shows": t('ps_shows'), "ps_cities": t('ps_cities'), "ps_songs": t('ps_songs'),
-    "ps_heard": t('ps_heard'), "ps_places": t('ps_places')}) | tojson }}</script>
+    "ps_heard": t('ps_heard'), "ps_places": t('ps_places'),
+    "fan_tag": t('rs_fan_tag'), "fan_likes": t('rs_fan_likes'), "fan_likes_h": t('rs_fan_likes_h', song='{song}'),
+    "fan_likes_quote": t('rs_fan_likes_quote'), "fan_msg": t('rs_fan_msg', name='{name}')}) | tojson }}</script>
+  {% if fan %}{{ pick_list() }}{% endif %}
   {% endif %}
 {% elif tab == 'submissions' %}
   {#- 上方：四種投稿的入口；下方：各自的紀錄 #}
@@ -240,4 +293,4 @@
 {% block scripts %}
 {% if tab in ('footprint', 'recap') %}<script src="/static/home-route.js?v={{ asset_version }}"></script>{% endif %}
 {% if tab == 'footprint' %}<script src="/static/me.js?v={{ asset_version }}"></script>{% endif %}
-{% if tab == 'recap' and recap and recap.shows %}<script src="/static/recap.js?v={{ asset_version }}"></script>{% endif %}{% endblock %}
+{% if tab == 'recap' and recap and (recap.shows or recap.likes) %}<script src="/static/recap.js?v={{ asset_version }}"></script>{% endif %}{% endblock %}

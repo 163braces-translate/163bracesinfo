@@ -605,6 +605,9 @@ window.doughnutTopLabels = {
     attendWant[id] = !btn.classList.contains("on");
     showAttend(id, attendWant[id]);
     if (!attendBusy[id]) saveAttend(id);
+    // 回顧頁補勾場次：勾了任何一場就出現「看我的回顧」
+    var ready = $("[data-recap-ready]");
+    if (ready) ready.hidden = !$$("#recap-pick [data-attend].on").length;
   });
 
   // ---- 我的 → 喜歡的歌：拖曳 ⋮⋮ 或按 ↑↓ 排順序，放開就存（手機也能拖：用 pointer 事件，不用 HTML5 拖放）

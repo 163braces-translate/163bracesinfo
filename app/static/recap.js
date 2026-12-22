@@ -6,6 +6,9 @@
   "use strict";
   var D = JSON.parse(document.getElementById("recap-data").textContent);
   var T = D.text, YEAR = String(D.year);
+  // 雲端粉絲版：這一年一場都沒勾、但有喜歡的歌。回顧是封面、喜歡的歌、自己寫的一段話（有寫才有）、分享圖；
+  // 版面固定圖表版、不用住的地方
+  var FAN = !D.shows.length;
   var FONT = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
   var NUM = '"Space Grotesk", ' + FONT;          // 數字用的字型（網站版以外的風格）
   var COLORS = ["#2f6fdb", "#7b5cd6", "#d9578f", "#d64545", "#e07b2a", "#2f9e6e", "#1f9bb4", "#59606b"];
@@ -37,7 +40,8 @@
   var saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE) || localStorage.getItem("recap-v1")) || {}; } catch (e) { saved = {}; }
   var state = { theme: THEMES[saved.theme] ? saved.theme : "site", layout: LAYOUTS.indexOf(saved.layout) >= 0 ? saved.layout : "cards",
-                bg: cleanBg(saved.bg), home: null };
+                bg: cleanBg(saved.bg), home: null, msg: cleanMsg(saved.msg) };
+  if (FAN) state.layout = "cards";       // 只是這次用，不存（save 照樣記原本選的版面）
   var photo = null, photoUrl = "";       // 背景照片（縮過的 canvas 與給回顧用的網址）；只在這次打開的頁面裡，不存
   function cleanBg(b) {
     b = b || {};
@@ -45,8 +49,11 @@
     return { mode: b.mode === "photo" ? "photo" : "color", color: color,
              tone: b.tone === "dark" ? "dark" : "light", veil: Math.min(60, Math.max(0, +b.veil || 0)) };
   }
+  // 雲端粉絲版自己寫的一段話：換行當空白，最多 50 字（emoji 算一個字）
+  var MSG_MAX = 50;
+  function cleanMsg(m) { return Array.from(String(m || "").replace(/\s+/g, " ").trim()).slice(0, MSG_MAX).join(""); }
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify({ theme: state.theme, layout: state.layout, bg: state.bg })); } catch (e) { /* 無痕模式之類存不了，就不記 */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ theme: state.theme, layout: FAN ? saved.layout : state.layout, bg: state.bg, msg: state.msg })); } catch (e) { /* 無痕模式之類存不了，就不記 */ }
   }
   function photoMode() { return state.bg.mode === "photo" && !!photo; }
 
@@ -138,7 +145,7 @@
   function cityRows() { return S.cityRows.map(function (r, i) { return { id: r.id, name: r.name, n: r.n, color: palColor(i) }; }); }
   function setHome(ll) {
     state.home = ll;
-    S.km = ll ? ROUTE.distance(ll).km : null;
+    S.km = ll && !FAN ? ROUTE.distance(ll).km : null;
   }
 
   // ================================================================ 分享圖（Canvas）
@@ -429,14 +436,25 @@
         ctx.fillRect(0, 0, W, H);
       }
     } else drawBg();
-    if (lay === "ticket") drawTicket(id);
+    if (FAN) drawFan();
+    else if (lay === "ticket") drawTicket(id);
     else if (lay === "poster") drawPoster();
     else drawCards();
     kmOut.textContent = S.km === null ? "" : fill(T.km_note, { km: fmt(S.km) });
   }
   // 圖表版：標題、各種圖表排成格子
   function drawCards() {
-    // 標題：Logo、「XXX的163braces回顧」、年份
+    drawTitle();
+    layout(imageKinds()).forEach(function (wd) {
+      var b = BASE[wd.kind], k = wd.w / b[0];
+      ctx.save(); ctx.translate(wd.x, wd.y); ctx.scale(k, k);
+      DRAW[wd.kind](b[0], b[1]);
+      ctx.restore();
+    });
+    text("163braces.info", W / 2, SAFE.b - 16, 28, 400, C.muted, "center");      // 三種版面最下面都只寫網址
+  }
+  // 標題：Logo、「XXX的163braces回顧」、年份（圖表版、雲端粉絲版共用）
+  function drawTitle() {
     var x = SAFE.l, maxW = SAFE.r - SAFE.l;
     if (logo) {
       var lh = 104, lw = Math.min(lh * logo.width / logo.height, 220);
@@ -455,13 +473,60 @@
     }
     text(title, mid, SAFE.t + 58, size, 700, ink, "center");
     text(YEAR, mid, SAFE.t + 112, 44, 700, C.id === "neon" ? C.a2 : C.primary, "center", C.num);
-    layout(imageKinds()).forEach(function (wd) {
-      var b = BASE[wd.kind], k = wd.w / b[0];
-      ctx.save(); ctx.translate(wd.x, wd.y); ctx.scale(k, k);
-      DRAW[wd.kind](b[0], b[1]);
-      ctx.restore();
+  }
+
+  // ================================================================ 雲端粉絲版的分享圖
+  // 標題、「雲端粉絲」標籤、喜歡的歌前五名、自己寫的一段話（有寫才有）；整塊上下置中
+  // 換行：中文一個字一個字斷，英文單字不拆開
+  function wrapLines(str, size, weight, maxW) {
+    ctx.font = font(size, weight);
+    var lines = [], line = "";
+    (str.match(/[A-Za-z0-9'’.,!?-]+|\s+|[\s\S]/g) || []).forEach(function (tok) {
+      var next = line + tok;
+      // 標點不放行首：放不下也先跟著上一行（稍微超出一點沒關係）
+      if (line && ctx.measureText(next).width > maxW && !/^[，。！？、；：」』）〉》…,.!?;:)]$/.test(tok)) {
+        lines.push(line.trim()); line = /^\s+$/.test(tok) ? "" : tok;
+      }
+      else line = next;
     });
-    text(T.footer, W / 2, SAFE.b - 16, 28, 400, C.muted, "center");
+    if (line.trim()) lines.push(line.trim());
+    return lines;
+  }
+  function drawFan() {
+    drawTitle();
+    var L = SAFE.l, w = SAFE.r - SAFE.l, mid = W / 2;
+    var rows = D.likes.slice(0, 5), msg = state.msg;
+    var msgSize = 50, lines = msg ? wrapLines(msg, msgSize, 600, w - 80) : [];
+    if (lines.length > 3) { msgSize = 40; lines = wrapLines(msg, msgSize, 600, w - 80); }
+    var lead = Math.round(msgSize * 1.5);
+    var tagH = 64, cardH = 120 + rows.length * 100, gap = 64, msgH = msg ? 96 + lines.length * lead : 0;
+    var y = AREA.t + Math.max(30, (AREA.b - AREA.t - (tagH + gap + cardH + (msg ? gap + msgH : 0))) / 2);
+    // 標籤（照片模式沒有底色，直接寫字）
+    ctx.font = font(32, 700);
+    var tagW = ctx.measureText(T.fan_tag).width + 64;
+    if (!C.clear) {
+      rr(mid - tagW / 2, y, tagW, tagH, tagH / 2); ctx.fillStyle = C.primary; ctx.fill();
+      text(T.fan_tag, mid, y + 44, 32, 700, C.id === "neon" ? "#0b0716" : "#ffffff", "center");
+    } else text(T.fan_tag, mid, y + 44, 32, 700, C.primary, "center");
+    y += tagH + gap;
+    // 喜歡的歌：第一名大一點
+    ctx.save(); ctx.translate(L, y);
+    card(w, cardH, "");
+    text(T.fan_likes, 44, 76, 38, 700, C.text);
+    rows.forEach(function (t, i) {
+      var ry = 120 + i * 100 + 62, size = i ? 44 : 54;
+      text(String(i + 1), 74, ry, i ? 36 : 44, 700, i ? C.muted : (C.id === "neon" ? C.a2 : C.primary), "center", C.num);
+      ctx.font = font(size, i ? 500 : 700);
+      text(fit(t, w - 170), 130, ry, size, i ? 500 : 700, C.text);
+    });
+    ctx.restore();
+    y += cardH + gap;
+    // 自己寫的一段話：上面一個大引號
+    if (msg) {
+      text("\u201c", mid, y + 96, 140, 700, C.id === "neon" ? C.a2 : C.primary, "center", "Georgia, serif");
+      lines.forEach(function (ln, i) { text(ln, mid, y + 96 + (i + 1) * lead - lead * 0.25, msgSize, 600, C.text, "center"); });
+    }
+    text("163braces.info", W / 2, SAFE.b - 16, 28, 400, C.muted, "center");      // 三種版面最下面都只寫網址
   }
 
   // ---- 票根版、海報版共用的小工具
@@ -694,7 +759,7 @@
         render(tc.dataset.theme);
         tc.getContext("2d").drawImage(canvas, 0, 0, tc.width, tc.height);
       });
-      layoutBox.querySelectorAll("canvas").forEach(function (tc) {
+      if (!FAN) layoutBox.querySelectorAll("canvas").forEach(function (tc) {
         render(null, tc.dataset.layout);
         tc.getContext("2d").drawImage(canvas, 0, 0, tc.width, tc.height);
       });
@@ -849,9 +914,17 @@
   var todo = document.getElementById("recap-todo"), todoHome = todo.querySelector('[data-todo="home"]'), hadHome = !!D.home_saved;
   try { hadHome = hadHome || !!localStorage.getItem("recap-home"); } catch (e) { /* 讀不到就當沒有 */ }
   function syncTodo() {
-    todoHome.hidden = todoHome.dataset.seen ? !!state.home : hadHome;      // 選單還沒還原之前，先照「有沒有記過」
+    todoHome.hidden = FAN || (todoHome.dataset.seen ? !!state.home : hadHome);     // 雲端粉絲版用不到住的地方；選單還沒還原之前，先照「有沒有記過」
+    if (todoMsg) todoMsg.hidden = !!state.msg;                                     // 雲端粉絲版：還沒寫「想說的話」
     todo.hidden = !todo.querySelector("li:not([hidden])");
   }
+  var todoMsg = todo.querySelector('[data-todo="msg"]');
+  if (todoMsg) document.getElementById("recap-todo-msg").addEventListener("click", function (e) {
+    e.preventDefault();
+    var box = document.getElementById("recap-msg-in");
+    box.closest(".card").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    box.focus({ preventScroll: true });
+  });
   document.getElementById("recap-todo-home").addEventListener("click", function (e) {
     e.preventDefault();
     var county = document.getElementById("recap-county");
@@ -874,7 +947,7 @@
   });
 
   // ================================================================ 回顧（限動）
-  var DUR = [4.5, 6.5, 6.5, 7, 7, 6];        // 每頁停幾秒；最後一頁進度條填滿後停住，不自動關掉
+  var DUR = [4.5, 6.5, 6.5, 7, 7, 6];        // 每頁停幾秒；最後一頁進度條填滿後停住，不自動關掉（雲端粉絲版另外算，見 fanSlides）
   var LAST = DUR.length - 1, TAP_ZONE = 0.32, HOLD_MS = 180, SWIPE_PX = 45;
   var playBtn = document.getElementById("recap-play");
 
@@ -945,7 +1018,12 @@
 
     function open() {
       quotePick = Math.floor(Math.random() * 1000);
+      if (FAN) fanSlides();
       if (!root) build();
+      else if (FAN) {          // 頁數可能變了（寫了或刪了那段話）：進度條重做
+        root.querySelector(".rs-progress").innerHTML = DUR.map(function () { return "<span><i></i></span>"; }).join("");
+        bars = [].slice.call(root.querySelectorAll(".rs-progress i"));
+      }
       retheme();
       root.hidden = false;
       api.open = true;
@@ -974,7 +1052,9 @@
       idx = Math.max(0, Math.min(LAST, n));
       elapsed = 0;
       var el = document.createElement("div");
-      el.className = "rs-slide rs-slide-" + idx + (dir < 0 ? " rs-from-left" : " rs-from-right");
+      // 樣式照頁號（rs-slide-0 封面、rs-slide-5 分享圖）；雲端粉絲版中間兩頁是 rs-slide-fan1、fan2
+      var cls = FAN ? (idx === LAST ? 5 : idx ? "fan" + idx : 0) : idx;
+      el.className = "rs-slide rs-slide-" + cls + (dir < 0 ? " rs-from-left" : " rs-from-right");
       el.innerHTML = SLIDES[idx]();
       stage.innerHTML = "";
       stage.appendChild(el);
@@ -1195,7 +1275,8 @@
         (D.logo ? '<img class="rs-logo rs-in" src="' + esc(D.logo) + '" alt=""' + d(0) + ">" : "") +
         '<div class="rs-cover-body"><p class="rs-label rs-in"' + d(0.15) + ">" + esc(fill(T.of, { name: D.name })) + "</p>" +
         '<h1 class="rs-brand rs-in"' + d(0.3) + ">" + T.brand + "</h1>" +
-        '<p class="rs-year rs-pop-in"' + d(0.5) + ">" + YEAR + "</p></div>" +
+        '<p class="rs-year rs-pop-in"' + d(0.5) + ">" + YEAR + "</p>" +
+        (FAN ? '<p class="rs-fan-tag rs-in"' + d(0.7) + ">" + esc(T.fan_tag) + "</p>" : "") + "</div>" +
         '<div class="rs-cover-foot rs-in"' + d(0.9) + '><button type="button" class="rs-cta" data-act="next">' + esc(T.start) + "</button>" +
         '<span class="rs-hint">' + esc(T.hint) + "</span></div>";
     },
@@ -1242,6 +1323,40 @@
         '<button type="button" class="rs-btn" data-act="replay">' + esc(T.replay) + "</button></div>";
     }
   ];
+
+  // 雲端粉絲版：封面、喜歡的歌、自己寫的一段話（有寫才有）、分享圖
+  var FULL_SLIDES = SLIDES;
+  function fanLikes() {
+    return '<p class="rs-label">' + esc(T.fan_likes) + "</p>" +
+      '<h2 class="rs-h">' + esc(fill(T.fan_likes_h, { song: D.likes[0] })) + "</h2>" +
+      '<section class="rs-block rs-in"' + d(0.4) + ">" + list(D.likes.slice(0, 5)) + "</section>" +
+      '<p class="rs-quote rs-in"' + d(1.2) + ">" + esc(T.fan_likes_quote) + "</p>";
+  }
+  function fanMsg() {
+    return '<div class="rs-glow"></div><p class="rs-label">' + esc(fill(T.fan_msg, { name: D.name })) + "</p>" +
+      '<p class="rs-fan-quote rs-pop-in"' + d(0.1) + ">\u201c</p>" +
+      '<p class="rs-fan-msg rs-in"' + d(0.35) + ">" + esc(state.msg) + "</p>";
+  }
+  function fanSlides() {
+    SLIDES = [FULL_SLIDES[0], fanLikes].concat(state.msg ? [fanMsg] : [], [FULL_SLIDES[5]]);
+    DUR = state.msg ? [4.5, 6.5, 6, 6] : [4.5, 6.5, 6];
+    LAST = DUR.length - 1;
+  }
+  if (FAN) fanSlides();
+
+  // 雲端粉絲版：自己寫的一段話（只存在這台裝置）
+  var msgIn = document.getElementById("recap-msg-in"), msgCount = document.getElementById("recap-msg-count");
+  if (msgIn) {
+    msgIn.value = state.msg;
+    var countMsg = function () { msgCount.textContent = Array.from(msgIn.value).length + " / " + MSG_MAX; };
+    countMsg();
+    msgIn.addEventListener("input", function () {
+      if (Array.from(msgIn.value).length > MSG_MAX) msgIn.value = Array.from(msgIn.value).slice(0, MSG_MAX).join("");
+      countMsg();
+      state.msg = cleanMsg(msgIn.value);
+      save(); schedule(); syncTodo();
+    });
+  }
 
   // ------------------------------------------------------------ 開始：字型載入後再畫一次，不然第一次可能用到備用字型
   render();

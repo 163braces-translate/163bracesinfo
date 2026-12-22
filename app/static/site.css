@@ -770,6 +770,16 @@ label.field { display: block; font-size: .85rem; color: var(--muted); margin-bot
   background: var(--warn-soft); color: var(--warn-text); border-radius: 12px; font-size: .92rem; }
 .recap-todo li::before { content: "！"; font-weight: 700; margin-right: 4px; }
 .recap-todo a { font-weight: 700; white-space: nowrap; }
+/* 一場都沒勾：這一年的場次直接補勾 */
+.recap-pick { margin-top: 16px; }
+.recap-pick h2 { margin: 0 0 4px; }
+.recap-pick-month { font-size: .95rem; margin: 18px 0 6px; color: var(--muted); }
+.recap-pick-list { list-style: none; margin: 0; padding: 0; }
+.recap-pick-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.recap-pick-date { flex: none; width: 3.2em; font-variant-numeric: tabular-nums; color: var(--muted); }
+.recap-pick-name { flex: 1; min-width: 0; }
+.recap-pick-list .att-btn { flex: none; }
+.recap-pick-done { position: sticky; bottom: 12px; margin: 16px 0 0; text-align: center; }
 .recap { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 12px; }
 .recap-controls { display: grid; gap: 12px; }
 .recap-controls .card { padding: 16px 18px; }
@@ -878,6 +888,15 @@ label.field { display: block; font-size: .85rem; color: var(--muted); margin-bot
 .rs-slide-0 .rs-label { font-size: calc(var(--u) * 2.4); color: var(--rs-ink); }
 .rs-brand { font-size: calc(var(--u) * 7.4); line-height: 1.05; font-weight: 700; letter-spacing: -.01em; margin: calc(var(--u) * 1) 0 !important; }
 .rs-year { font-size: calc(var(--u) * 15); line-height: 1; font-weight: 700; color: var(--rs-a); letter-spacing: -.03em; }
+/* 雲端粉絲版 */
+.rs-fan-tag { display: inline-block; margin-top: calc(var(--u) * 1.6); padding: calc(var(--u) * .5) calc(var(--u) * 1.6); border-radius: 999px;
+  background: var(--rs-a); color: var(--rs-tk-on); font-size: calc(var(--u) * 1.7); font-weight: 700; }
+.rs-slide-fan1, .rs-slide-fan2 { justify-content: center; }        /* 內容比一般回顧少：上下置中 */
+.rs-slide-fan1 .rs-list { font-size: calc(var(--u) * 2.4); gap: calc(var(--u) * 1.2); }
+.rs-slide-fan1 .rs-list li:first-child { font-size: calc(var(--u) * 2.9); font-weight: 700; }
+.rs-fan-quote { font: 700 calc(var(--u) * 10) / 1 Georgia, serif; color: var(--rs-a); height: calc(var(--u) * 5); overflow: visible; }
+.rs-fan-msg { font-size: calc(var(--u) * 3.2); font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+#recap-msg-in { width: 100%; resize: vertical; }
 .rs-cover-foot { position: absolute; left: calc(var(--u) * 3.6); right: calc(var(--u) * 3.6); bottom: calc(var(--u) * 5); display: grid; justify-items: start; gap: calc(var(--u) * 1.4); }
 .rs-cta { background: var(--rs-a) !important; color: #fff !important; font-weight: 700; font-size: calc(var(--u) * 2); padding: calc(var(--u) * 1.4) calc(var(--u) * 3.2); border-radius: 99px; }
 /* 票根版的封面：一張票（照片模式也是實心的，顏色用 --rs-tk-*），撕線兩端挖半圓 */
