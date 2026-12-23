@@ -248,11 +248,17 @@ window.doughnutTopLabels = {
   // ---- 演出頁（電腦版）：點活動名稱展開歌單
   document.addEventListener("click", function (e) {
     var btn = e.target.closest(".perf-name");
-    if (!btn) return;
+    if (!btn || e.target.closest("a")) return;          // 名稱後面的 📷 是連結：照常開相簿，不展開歌單
     var row = document.getElementById(btn.getAttribute("aria-controls"));
     var open = btn.getAttribute("aria-expanded") !== "true";
     btn.setAttribute("aria-expanded", open ? "true" : "false");
     row.hidden = !open;
+  });
+  document.addEventListener("keydown", function (e) {     // 活動名稱是 span（不是 button），Enter／空白鍵要自己處理
+    if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("perf-name")) {
+      e.preventDefault();
+      e.target.click();
+    }
   });
 
   // ---- 演出頁：列表／行事曆切換。行事曆用 #cal-data（篩選後的每一場＋放假日）在這裡畫，

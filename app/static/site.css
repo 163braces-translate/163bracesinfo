@@ -402,8 +402,11 @@ label.field { display: block; font-size: .85rem; color: var(--muted); margin-bot
 .perf-table td.date .w { color: var(--muted); font-size: .85rem; }
 .perf-name { display: inline; font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 .perf-name:hover .t { color: var(--primary); }
+.perf-name:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 .perf-name[aria-expanded=true] .t { color: var(--primary-strong); font-weight: 500; }
 .badge-songs { margin-left: 6px; }
+.perf-chips { white-space: nowrap; }           /* ♪ 和 📷 綁在一起：放不下就一起換行，不會只剩 📷 掉到下一行 */
+.perf-chips .photo-chip { margin-left: 4px; }
 .setlist-row td { background: var(--primary-softer); }
 .setlist { margin: 0; padding: 0 0 0 1.8em; columns: 2; column-gap: 32px; }
 .setlist li { break-inside: avoid; padding: 1px 0; }

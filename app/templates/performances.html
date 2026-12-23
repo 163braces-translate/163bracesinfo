@@ -161,13 +161,12 @@
             <td class="date">{{ p.event_date | replace('-', '/') }} <span class="w">({{ weekday(p.event_date) }})</span></td>
             <td>
               {% if p.setlist %}
-                <button type="button" class="perf-name" aria-expanded="false" aria-controls="sl{{ p.id }}">
-                  <span class="t">{{ tr(p, 'event_name') }}</span><span class="chip badge-songs {{ 'warn' if p.setlist_order_uncertain else 'blue' }}">♪ {{ p.setlist | length }}</span>
-                </button>
+                {#- 用行內的 span 不用 <button>：按鈕是一整塊，名稱換行時會撐滿整格，後面的 📷 就被擠到下一行 #}
+                <span role="button" tabindex="0" class="perf-name" aria-expanded="false" aria-controls="sl{{ p.id }}"><span class="t">{{ tr(p, 'event_name') }}</span><span class="perf-chips"><span class="chip badge-songs {{ 'warn' if p.setlist_order_uncertain else 'blue' }}">♪ {{ p.setlist | length }}</span>{{ photo_chip(p) }}</span></span>
               {% else %}{{ tr(p, 'event_name') }}
                 {% if not soon and can_submit('setlist') %}<a class="add-setlist" href="{{ link('/contribute/performance/' ~ p.id ~ '/') }}">{{ t('add_setlist') }}</a>{% endif %}
+                {{ photo_chip(p) }}
               {% endif %}
-              {{ photo_chip(p) }}
               {% if soon %} <span class="chip blue">{{ t('soon') }}</span>{% endif %}
             </td>
             <td><span class="chip">{{ tr(p, 'type_name') }}</span></td>
