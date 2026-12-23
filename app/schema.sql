@@ -193,7 +193,8 @@ CREATE TABLE IF NOT EXISTS visitors (
     handle          TEXT UNIQUE,                -- 公開個人頁的網址 /fans/<handle>/；空白＝沒開
     profile_public  INTEGER NOT NULL DEFAULT 0, -- 1＝公開去過的場次與喜歡的歌
     banned          INTEGER NOT NULL DEFAULT 0, -- 1＝不能再投稿（已投的跑馬燈也不顯示）
-    home_district   TEXT NOT NULL DEFAULT '',   -- 選填：住的行政區「縣市|行政區」，算移動路線用；粉絲勾了「記在我的帳號」才存
+    home_district   TEXT NOT NULL DEFAULT '',
+    email_reviews   INTEGER NOT NULL DEFAULT 0, -- 1＝投稿審核結果寄信通知我（「我的 → 設定」，後台有開這個選項才看得到）   -- 選填：住的行政區「縣市|行政區」，算移動路線用；粉絲勾了「記在我的帳號」才存
     created_at      TEXT NOT NULL,
     last_login      TEXT
 );
@@ -364,3 +365,15 @@ CREATE TABLE IF NOT EXISTS photos (
 CREATE INDEX IF NOT EXISTS photos_album ON photos(album_id, status, created_at);
 CREATE INDEX IF NOT EXISTS photos_performance ON photos(performance_id, status);
 CREATE INDEX IF NOT EXISTS photos_visitor ON photos(visitor_id, created_at);
+-- 投稿通知信（app/notify.py）：投稿時記一筆，寄出後填 sent_at（關掉通知時的投稿填 'skipped'）
+CREATE TABLE IF NOT EXISTS notify_queue (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT NOT NULL,     -- contribution／show／sheet／marquee
+    item_id     INTEGER,
+    who         TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL DEFAULT '',
+    link        TEXT NOT NULL DEFAULT '',   -- 後台審核頁的網址
+    created_at  TEXT NOT NULL,
+    sent_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS notify_queue_unsent ON notify_queue(sent_at);

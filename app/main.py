@@ -17,8 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import admin, auth, backup, community, db, holidays, i18n, navigation, pagecache, photos, queries as Q, taiwan
-from .web import HERE, as_id, get_con, lang_of, render, venue_url
+from . import admin, auth, backup, community, db, holidays, i18n, navigation, notify, pagecache, photos, queries as Q, taiwan
+from .web import HERE, as_id, get_con, lang_of, previewing, render, venue_url
 
 
 class LanguagePrefix:
@@ -50,6 +50,7 @@ async def lifespan(app):
         navigation.add_album_link(con)
     finally:
         con.close()
+    notify.kick()               # 上次關機前還沒寄的投稿通知（等 10 分鐘時剛好重新啟動）
     yield
 
 
@@ -249,12 +250,6 @@ def map_points(cities, counts):
     return [dict(c, n=counts.get(c["id"], 0),
                  r=round(4 + 9 * math.sqrt(counts[c["id"]] / top), 1) if counts.get(c["id"]) else 3)
             for c in cities]
-
-
-def previewing(request, con):
-    """從後台按「預覽」打開的（網址帶 ?preview=1，而且有登入後台）：沒上線的頁面也顯示。
-    其他時候就算登入了後台，前台也跟訪客看到的一模一樣，方便確認上線後的樣子。"""
-    return request.query_params.get("preview") == "1" and bool(auth.current_user(con, request.cookies.get(auth.COOKIE)))
 
 
 def performances_page(request, con, page, tab="list"):

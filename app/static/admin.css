@@ -332,3 +332,6 @@ a.ttitle:hover { color: var(--primary); }
 .photo-admin.warn-row .pa-thumb { opacity: .5; }
 .pa-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .pa-actions input[type=text] { flex: 1 1 100%; font-size: .85rem; padding: 6px 8px; }
+
+/* 審核結果的信：預覽 */
+.mail-preview { white-space: pre-wrap; font-family: inherit; background: var(--bg, #f6f7f9); border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; font-size: 14px; line-height: 1.7; margin: 8px 0 14px; }

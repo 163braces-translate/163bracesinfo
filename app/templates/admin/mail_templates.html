@@ -1,0 +1,57 @@
+{% extends "admin/base.html" %}
+{% import "admin/_fields.html" as fx %}
+{% block title %}審核結果的信{% endblock %}
+{% block content %}
+<h1>審核結果的信</h1>
+<p class="help">粉絲在「我的 → 設定」勾了「投稿審核結果寄信通知我」，你審核完就會寄這封信給他。
+  {% if not option_on %}<b>目前沒有開啟</b>：到<a href="/admin/settings">「設定 → 審核結果寄給投稿者」</a>打開才會寄。{% endif %}</p>
+<div class="card">
+  <h2>可以用的代號</h2>
+  <p class="help">寄出時會換成實際的內容：</p>
+  <ul class="help">
+    <li><code>{名字}</code> 投稿者的暱稱（沒設就用 Google 名字）</li>
+    <li><code>{投稿}</code> 哪一筆投稿，例如「「2026/11/27 某某音樂祭」歌單補充」</li>
+    <li><code>{結果}</code> 下面「每種結果的那句話」</li>
+    <li><code>{說明}</code> 你審核時寫的說明，前面會加「管理者的說明：」；沒寫的話這一行整行拿掉</li>
+    <li><code>{連結}</code> 投稿的頁面（通過的是公開的頁面，其他是「我的投稿」）</li>
+    <li><code>{網站}</code> 網站名稱</li>
+  </ul>
+  <p class="help">每一段最後會自動加上「不想再收到…取消勾選」的連結，讓粉絲可以自己退訂，這一行不能改。欄位清空再儲存，就會恢復預設文字。</p>
+</div>
+<form class="form" method="post">
+  <div class="card">
+    <h2>內文</h2>
+    <div class="form-row">
+      <label class="field" for="f-review_mail_body">中文</label>
+      <textarea id="f-review_mail_body" name="review_mail_body" rows="8">{{ values.review_mail_body }}</textarea>
+    </div>
+    <div class="form-row">
+      <label class="field" for="f-review_mail_body_en">英文（接在中文下面）</label>
+      <textarea id="f-review_mail_body_en" name="review_mail_body_en" rows="8">{{ values.review_mail_body_en }}</textarea>
+    </div>
+  </div>
+  {% for result, label in results %}
+  <div class="card">
+    <h2>{{ label }}</h2>
+    {{ fx.text('review_mail_subject_' ~ result, values['review_mail_subject_' ~ result], '主旨') }}
+    {{ fx.text('review_mail_text_' ~ result, values['review_mail_text_' ~ result], '這種結果的那句話（中文，填進 {結果}）') }}
+    {{ fx.text('review_mail_text_' ~ result ~ '_en', values['review_mail_text_' ~ result ~ '_en'], '英文') }}
+  </div>
+  {% endfor %}
+  <div class="form-actions sticky">
+    <button class="btn primary" type="submit" name="action" value="save">儲存</button>
+    <button class="btn" type="submit" name="action" value="sample">儲存並寄「通過」的範例信給自己</button>
+    <span class="help">{% if recipient %}寄到投稿通知的收件信箱 {{ recipient }}{% else %}要先在「設定 → 投稿通知」填收件信箱{% endif %}</span>
+  </div>
+</form>
+<div class="card" id="preview">
+  <h2>預覽（目前儲存的內容）</h2>
+  <p class="help">用範例資料：投稿者「小明」、說明「謝謝補充！」。</p>
+  {% for label, mail in previews %}
+  <details {{ 'open' if loop.first }}>
+    <summary><b>{{ label }}</b>　主旨：{{ mail[0] }}</summary>
+    <pre class="mail-preview">{{ mail[1] }}</pre>
+  </details>
+  {% endfor %}
+</div>
+{% endblock %}

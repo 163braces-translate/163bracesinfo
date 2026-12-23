@@ -38,7 +38,7 @@
     <label class="field" for="s-text">{{ t('sheet_text') }}</label>
     <textarea id="s-text" name="text_body" rows="10" class="mono">{{ sheet.text_body if sheet }}</textarea>
     <label class="field" for="s-video">{{ t('sheet_video') }}</label>
-    <input type="url" id="s-video" name="video_url" placeholder="https://youtu.be/…" value="{{ sheet.video_url if sheet }}">
+    <input type="url" id="s-video" name="video_url" placeholder="{{ t('sheet_video_placeholder') }}" value="{{ sheet.video_url if sheet }}">
     <p class="small muted">{{ t('sheet_video_help') }}</p>
     <label class="field">{{ t('sign_as') }}</label>
     <div class="radio-row">

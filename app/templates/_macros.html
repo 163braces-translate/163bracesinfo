@@ -32,6 +32,24 @@
   {% endif %}
 {% endmacro %}
 
+{# 影片／貼文：YouTube 用上面的播放器；Instagram、Threads、Facebook 先放一張卡片，捲到畫面附近就自動換成官方嵌入
+   （site.js，頁面一開始不用等它們）；其他網址顯示成連結。t 要傳進來（macro 看不到頁面的 t） #}
+{% macro video(url, title='', t=none) %}
+  {%- set social = social_embed(url) if not youtube_id(url) else none %}
+  {% if social %}
+    {%- set site = social_names[social[0]] %}
+    <div class="social-embed" data-embed="{{ social[0] }}" data-embed-url="{{ social[1] }}">
+      <button type="button" class="social-load social-{{ social[0].split('_')[0] }}">
+        <span class="social-site">{{ site }}</span>
+        <span class="social-cta">{{ t('embed_load', site=site) }}</span>
+      </button>
+    </div>
+    <p class="small" style="margin: 6px 0 0"><a href="{{ social[1] }}" target="_blank" rel="noopener">{{ t('embed_open', site=site) }} ↗</a></p>
+  {% else %}
+    {{ youtube(url, title) }}
+  {% endif %}
+{% endmacro %}
+
 {# 演出地點：有場地位置就連到 Google 地圖（另開分頁） #}
 {% macro venue(p, label) -%}
   {%- set url = venue_url(p) %}

@@ -5,10 +5,12 @@
 import os
 import re
 from functools import partial
+from urllib.parse import quote
 
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 
-from . import db, i18n, maps, navigation, queries as Q, visitors
+from . import auth, db, i18n, maps, navigation, queries as Q, visitors
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSET_VERSION = str(int(max(os.path.getmtime(os.path.join(HERE, "static", f))
@@ -16,7 +18,8 @@ ASSET_VERSION = str(int(max(os.path.getmtime(os.path.join(HERE, "static", f))
 
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 templates.env.globals.update(image_url=Q.image_url, page_url=Q.page_url, song_cover_id=Q.song_cover_id,
-                             asset_version=ASSET_VERSION, youtube_id=Q.youtube_id)
+                             asset_version=ASSET_VERSION, youtube_id=Q.youtube_id,
+                             social_embed=Q.social_embed, social_names=Q.SOCIAL_NAMES)
 
 
 def venue_url(p):
@@ -27,6 +30,14 @@ def venue_url(p):
 
 
 templates.env.globals["venue_url"] = venue_url
+
+
+def lines(text):
+    """文字裡的 \n 換成 <br>（其他字照樣跳脫）。i18n 裡想換行的地方打 \n，模板用 {{ t('…') | lines }}。"""
+    return Markup("<br>").join(escape(part) for part in str(text).split("\n"))
+
+
+templates.env.filters["lines"] = lines
 
 
 def get_con():
@@ -81,11 +92,22 @@ def render(request, con, name, ctx=None, status=200, page=None):
         "alt_url": alt,
         "page": page,
         "today": Q.today(),
-        "needs_review": partial(db.review_required, con),
-        "can_submit": partial(db.submissions_open, con),     # 暫停投稿的：投稿按鈕變灰、表單鎖住   # 投稿要不要先審核（後台「設定 → 粉絲投稿」），說明文字跟著變
+        "needs_review": partial(db.review_required, con),    # 投稿要不要先審核（後台「設定 → 粉絲投稿」），說明文字跟著變
+        "can_submit": partial(db.submissions_open, con),     # 暫停投稿的：投稿按鈕變灰、表單鎖住
+        "recap_button": recap_button(con, lang, visitor),
     }
     context.update(ctx or {})
     return templates.TemplateResponse(request, name, context, status_code=status)
+
+
+def recap_button(con, lang, visitor):
+    """頁首的「▶ 2026 回顧」：後台打開才有。沒登入先去登入，登入後回到回顧頁自動播放。"""
+    if db.get_setting(con, "recap_header_button") != "1" or not (visitor or visitors.login_available()):
+        return None
+    year = str(db.get_setting(con, "recap_year")).strip()
+    target = i18n.link(lang, "/me/?tab=recap&play=1")
+    return {"year": year if year.isdigit() else Q.today()[:4],
+            "href": target if visitor else "/auth/login?next=" + quote(target, safe="")}
 
 
 def current_visitor(request, con):
@@ -93,3 +115,9 @@ def current_visitor(request, con):
     if not hasattr(request.state, "visitor"):
         request.state.visitor = visitors.current_visitor(con, request.cookies.get(visitors.COOKIE))
     return request.state.visitor
+
+
+def previewing(request, con):
+    """從後台按「預覽」打開的（網址帶 ?preview=1，而且有登入後台）：沒上線的頁面也顯示。
+    其他時候就算登入了後台，前台也跟訪客看到的一模一樣，方便確認上線後的樣子。"""
+    return request.query_params.get("preview") == "1" and bool(auth.current_user(con, request.cookies.get(auth.COOKIE)))

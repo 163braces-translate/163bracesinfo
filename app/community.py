@@ -21,9 +21,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.datastructures import QueryParams
 
-from . import auth, db, i18n, maps, pagecache, queries as Q, taiwan, visitors as V
+from . import auth, db, i18n, maps, notify, pagecache, queries as Q, taiwan, visitors as V
 from .admin import apply_contribution, create_show, publish_sheet_revision, same_origin
-from .web import current_visitor, get_con, lang_of, render
+from .web import current_visitor, get_con, lang_of, previewing, render
 
 router = APIRouter()
 
@@ -44,6 +44,8 @@ def safe_next(value, default="/me/"):
 
 def login_url(request, next_url=None):
     nxt = next_url or (request.url.path if lang_of(request) == "zh" else "/en" + request.url.path)
+    if not next_url and request.method == "GET" and request.url.query:      # 例如 /me/?tab=recap：登入後回到同一個分頁
+        nxt += "?" + request.url.query
     return "/auth/login?next=" + quote(nxt)
 
 
@@ -62,7 +64,7 @@ def T(request, key, **kw):
 
 # ==================================================================== 預設頁面
 PRIVACY_ZH = """<h2>我們存了什麼</h2>
-<p>用 Google 帳號登入時，我們只會從 Google 取得：帳號 ID、email、名字、大頭貼。email 只用來辨識帳號，不會公開、不會寄信給你。</p>
+<p>用 Google 帳號登入時，我們只會從 Google 取得：帳號 ID、email、名字、大頭貼。email 只用來辨識帳號，不會公開。只有你在「我的 → 設定」勾選「投稿審核結果寄信通知我」，我們才會在你的投稿審核完時寄信給你，不會寄其他信；取消勾選就不再寄。</p>
 <p>你在網站上記錄的「去過的場次」「喜歡的歌」、投稿的跑馬燈、演出補充、樂譜與相簿照片，會跟你的帳號一起存在本站的資料庫。</p>
 <p>上傳到相簿的照片會重新存檔，去掉 GPS 位置等拍攝資訊；影片檔則是原檔保存，可能含有拍攝地點，介意的話請改貼 YouTube 連結。</p>
 <p>「回顧」與「我的足跡」裡選的住的地方（行政區，或你輸入的地點；座標只取到約 1 公里），預設只記在你的瀏覽器；勾選「記在我的帳號」才會存到本站，取消勾選就會刪除。</p>
@@ -76,7 +78,7 @@ PRIVACY_ZH = """<h2>我們存了什麼</h2>
 <p>網站上的樂譜皆為粉絲自行採譜，非官方版本。權利人如需下架，請來信，我們會盡快處理。</p>"""
 
 PRIVACY_EN = """<h2>What we store</h2>
-<p>When you sign in with Google we only receive your account ID, email, name and profile picture. Your email is used to identify your account; it is never shown publicly and we never email you.</p>
+<p>When you sign in with Google we only receive your account ID, email, name and profile picture. Your email is used to identify your account and is never shown publicly. We only email you if you tick "Email me when my submissions are reviewed" in My page → Settings, and then only to tell you the result of a review; untick it to stop.</p>
 <p>The shows you attended, songs you like, and anything you submit (ticker messages, show details, sheet music, album photos) are stored with your account.</p>
 <p>Photos uploaded to the albums are re-saved without GPS location or camera data. Video files are stored as uploaded and may contain where they were filmed; if that matters to you, paste a YouTube link instead.</p>
 <p>Where you live as you set it in Recap and My shows (a district, or a place you enter, rounded to about 1 km) stays in your browser unless you tick "Remember on my account"; untick it to delete it from the site.</p>
@@ -201,6 +203,12 @@ async def guest_login(request: Request, con=Depends(get_con)):
 COUNTED = "visitor_id NOT IN (SELECT id FROM visitors WHERE google_sub LIKE 'guest:%')"
 
 
+def notify_who(visitor):
+    """通知信裡的投稿者：暱稱（Google 名字）；只有管理者看得到。"""
+    nick, google = visitor["nickname"] or "", visitor["google_name"] or ""
+    return nick + ("（%s）" % google if google and google != nick else "") if nick else google
+
+
 def submit_block(request, visitor):
     """不能投稿的原因（停權、訪客），可以的話回傳 None。"""
     if visitor["banned"]:
@@ -266,10 +274,9 @@ def footprint(con, lang, visitor_id, f=None):
                        r=round(4 + 9 * math.sqrt(city_n[c["id"]] / top), 1) if city_n.get(c["id"]) else 3)
                   for c in Q.cities(con)]
 
-    # 現場聽過的歌：去過的（已發生的）場次 × 歌單
-    past_ids = [p["id"] for p in perfs if p["event_date"] <= Q.today()]
+    # 現場聽過的歌：勾了的場次 × 歌單（「我要去」跟「我去過」一樣算，還沒演的通常還沒有歌單）
     heard, info = Counter(), {}
-    for items in Q.setlists(con, past_ids).values():
+    for items in Q.setlists(con, [p["id"] for p in perfs]).values():
         for it in items:
             key = ("s", it["song_id"]) if it["song_id"] else ("c", it["custom_title"])
             heard[key] += 1
@@ -286,18 +293,17 @@ def footprint(con, lang, visitor_id, f=None):
         "filtered": any([f["q"], f["city"], f["event_type"], f["date_from"], f["date_to"]]),
         "performances": perfs,
         "total": len(perfs),
-        "past": len(past_ids),
         "first": perfs[-1]["event_date"] if perfs else None,
         "heard": heard_rows,
         "distinct_songs": len(heard),
         "never": never,
         "map_cities": map_cities,
-        # 移動路線（只在自己的「我的足跡」畫，住的地方在瀏覽器裡選）：已經去過的場次，照日期排
+        # 移動路線（只在自己的「我的足跡」畫，住的地方在瀏覽器裡選）：勾了的場次（含還沒演的），照日期排
         "route": {"cities": route_cities(con, lang), "shows": [
             {"d": p["event_date"], "c": p["city_id"], "ll": [p["lng"], p["lat"]] if p["lat"] is not None else None,
              "label": "%s · %s · %s" % (p["event_date"].replace("-", "/"), i18n.tr(lang, p, "event_name"),
                                         i18n.tr(lang, p, "venue") or i18n.tr(lang, p, "city_name"))}
-            for p in sorted(perfs, key=lambda p: (p["event_date"], p["id"])) if p["event_date"] <= Q.today()]},
+            for p in sorted(perfs, key=lambda p: (p["event_date"], p["id"]))]},
         "charts": {
             # 每年去了幾場：依演出類型堆疊，顏色跟甜甜圈一樣（跟著類型走）
             "years": {"labels": years, "datasets": [
@@ -317,12 +323,20 @@ def route_cities(con, lang):
             for c in Q.cities(con)]
 
 
+def recap_year(con):
+    """「我的 → 回顧」播放哪一年：後台「設定 → 我的 → 回顧」填的年份；沒填或填錯就用今年。"""
+    year = str(db.get_setting(con, "recap_year")).strip()
+    return int(year) if year.isdigit() and 2000 <= int(year) <= 2100 else int(Q.today()[:4])
+
+
 def recap_data(con, lang, visitor):
-    """「回顧」分頁的資料：去過的（已經發生的）場次、各場歌單、喜歡的歌、地圖。
-    期間、圖表、移動距離都在瀏覽器裡算（static/recap.js），選了什麼不會送回來。"""
+    """「回顧」分頁的資料：後台設定的那一年裡勾了「我去過」的場次（含還沒到的）、各場歌單、喜歡的歌、地圖。
+    「我要去」跟「我去過」一樣算。圖表、移動距離、分享圖都在瀏覽器裡算（static/recap.js），選了什麼不會送回來。"""
+    year = recap_year(con)
     perfs = con.execute("SELECT p.id, p.event_date, p.event_type_id, p.city_id, p.lat, p.lng FROM performances p "
                         "JOIN attendance a ON a.performance_id = p.id AND a.visitor_id = ? "
-                        "WHERE p.event_date <= ? ORDER BY p.event_date, p.id", (visitor["id"], Q.today())).fetchall()
+                        "WHERE p.event_date BETWEEN ? AND ? ORDER BY p.event_date, p.id",
+                        (visitor["id"], "%d-01-01" % year, "%d-12-31" % year)).fetchall()
     titles, shows = {}, []
     lists = Q.setlists(con, [p["id"] for p in perfs])
     for p in perfs:
@@ -334,13 +348,25 @@ def recap_data(con, lang, visitor):
         shows.append({"d": p["event_date"], "t": p["event_type_id"], "c": p["city_id"], "songs": keys,
                       "ll": [p["lng"], p["lat"]] if p["lat"] is not None else None})     # 場地座標；沒有的話用縣市中心
     logo = db.get_setting(con, "replay_logo_id")
+    pick = []
+    if not shows:
+        # 一場都沒勾：回顧頁直接列出這一年的場次讓他補勾（其實有去、只是沒勾的人最多）；
+        # 有喜歡的歌就先給「雲端粉絲版」回顧（喜歡的歌＋自己寫的一段話）
+        today = Q.today()
+        for p in con.execute(Q.PERF_SELECT + " WHERE p.event_date BETWEEN ? AND ? ORDER BY p.event_date, p.id",
+                             ("%d-01-01" % year, "%d-12-31" % year)):
+            pick.append({"id": p["id"], "date": p["event_date"], "month": p["event_date"][5:7], "future": p["event_date"] >= today,
+                         "name": i18n.tr(lang, p, "event_name"), "city": i18n.tr(lang, p, "city_name"),
+                         "venue": i18n.tr(lang, p, "venue")})
     return {
-        "shows": shows, "titles": titles, "today": Q.today(),
+        "pick": pick,
+        "year": year, "shows_url": Q.tab_urls(con)["list"], "shows": shows, "titles": titles, "today": Q.today(),
         "types": [{"id": t["id"], "name": i18n.tr(lang, t, "name"), "color": Q.color(i)}
                   for i, t in enumerate(Q.event_types(con))],
         "cities": route_cities(con, lang),
         "likes": [i18n.tr(lang, s, "title") for s in liked_songs(con, visitor["id"])],
-        "names": {"google": "" if V.is_guest(visitor) else visitor["google_name"], "nickname": visitor["nickname"]},
+        "name": visitor["nickname"] or visitor["google_name"],      # 標題用暱稱；還沒取暱稱的用 Google 名字
+        "has_nickname": bool(visitor["nickname"]),                  # 沒有的話回顧頁上方會提醒（不然分享圖上是本名）
         "home_saved": visitor["home_district"], "can_save_home": not V.is_guest(visitor),
         "map": taiwan.map_data(), "colors": Q.CHART_COLORS, "other_color": Q.OTHER_COLOR,
         "logo": Q.image_url(int(logo), 400) if str(logo).isdigit() else "",
@@ -463,7 +489,13 @@ def me_page(request: Request, con=Depends(get_con)):
         "my_photos": photos_module().my_photos(con, lang, visitor) if tab == "submissions" and not db.album_published(con) else [],
         "recap": recap_data(con, lang, visitor) if tab == "recap" else None,
         "tabs": tabs, "guest_until": V.guest_expires(visitor).strftime("%Y/%m/%d %H:%M") if V.is_guest(visitor) else None,
+        "review_mail_option": review_mail_shown(con, visitor),
     }, page={"title": "我的", "title_en": "My page"})
+
+
+def review_mail_shown(con, visitor):
+    """「投稿審核結果寄信通知我」要不要顯示：後台有開、不是訪客、有 email。"""
+    return (db.get_setting(con, "review_mail_option") == "1" and not V.is_guest(visitor) and bool(visitor["email"]))
 
 
 @router.post("/me/marquee/{post_id:int}/delete")
@@ -485,9 +517,16 @@ def me_request_sheet_delete(sheet_id: int, request: Request, con=Depends(get_con
     visitor = current_visitor(request, con)
     if not visitor:
         return RedirectResponse(login_url(request), status_code=303)
-    con.execute("UPDATE sheets SET delete_requested_at = ? WHERE id = ? AND visitor_id = ? AND delete_requested_at IS NULL",
-                (db.now(), sheet_id, visitor["id"]))
+    changed = con.execute("UPDATE sheets SET delete_requested_at = ? WHERE id = ? AND visitor_id = ? "
+                          "AND delete_requested_at IS NULL", (db.now(), sheet_id, visitor["id"])).rowcount
+    if changed:
+        row = con.execute("SELECT s.title, g.title AS song FROM sheets s JOIN songs g ON g.id = s.song_id WHERE s.id = ?",
+                          (sheet_id,)).fetchone()
+        notify.add(con, request, "sheet", sheet_id, notify_who(visitor), "要求刪除：%s｜%s" % (row["song"], row["title"]),
+                   "/admin/submissions/sheet/%d" % sheet_id)
     con.commit()
+    if changed:
+        notify.kick()
     return RedirectResponse(me_url(request, "sheet_delete_requested"), status_code=303)
 
 
@@ -523,8 +562,10 @@ async def me_settings(request: Request, con=Depends(get_con)):
         handle = V.check_handle(handle, privileged=same or is_admin(request, con)) if handle else None
         if public and not handle:
             raise V.LoginError("要公開個人頁，請先設定個人頁網址。")
-        con.execute("UPDATE visitors SET nickname = ?, handle = ?, profile_public = ? WHERE id = ?",
-                    (nickname, handle, public, visitor["id"]))
+        # 沒顯示勾選時（後台關掉）維持原本的選擇，之後再打開不用重勾
+        mails = (1 if form.get("email_reviews") else 0) if review_mail_shown(con, visitor) else visitor["email_reviews"]
+        con.execute("UPDATE visitors SET nickname = ?, handle = ?, profile_public = ?, email_reviews = ? WHERE id = ?",
+                    (nickname, handle, public, mails, visitor["id"]))
         con.commit()
     except V.LoginError as e:
         return RedirectResponse(back + "&msg=" + quote(str(e)), status_code=303)
@@ -716,9 +757,11 @@ async def post_marquee(request: Request, con=Depends(get_con)):
     elif V.over_daily_limit(con, "marquee", visitor["id"]):
         error = T(request, "daily_limit", n=V.DAILY_LIMITS["marquee"])
     else:
-        con.execute("INSERT INTO marquee_posts (visitor_id, text, name_mode, created_at) VALUES (?, ?, ?, ?)",
-                    (visitor["id"], text, mode, db.now()))
+        post_id = con.execute("INSERT INTO marquee_posts (visitor_id, text, name_mode, created_at) VALUES (?, ?, ?, ?)",
+                              (visitor["id"], text, mode, db.now())).lastrowid
+        notify.add(con, request, "marquee", post_id, notify_who(visitor), text, "/admin/marquee")
         con.commit()
+        notify.kick()
         return {"ok": True, "pending": db.review_required(con, "marquee")}
     return JSONResponse({"ok": False, "error": error}, status_code=400)
 
@@ -792,13 +835,19 @@ async def contribute_performance(performance_id: int, request: Request, con=Depe
                                 status_code=303)
     payload["source"] = source
     payload["message"] = (form.get("message") or "").strip()[:1000]
-    cid = con.execute("INSERT INTO contributions (visitor_id, performance_id, payload_json, created_at) VALUES (?, ?, ?, ?)",
-                      (visitor["id"], performance_id, json.dumps(payload, ensure_ascii=False), db.now())).lastrowid
+    item_id = con.execute("INSERT INTO contributions (visitor_id, performance_id, payload_json, created_at) "
+                          "VALUES (?, ?, ?, ?)", (visitor["id"], performance_id, json.dumps(payload, ensure_ascii=False),
+                                                  db.now())).lastrowid
     live = not db.review_required(con, "setlist")       # 後台設定成不用審核：送出就換掉那場的歌單
     if live:
-        apply_contribution(con, con.execute("SELECT * FROM contributions WHERE id = ?", (cid,)).fetchone())
-        con.execute("UPDATE contributions SET status = 'approved', reviewed_at = ? WHERE id = ?", (db.now(), cid))
+        apply_contribution(con, con.execute("SELECT * FROM contributions WHERE id = ?", (item_id,)).fetchone())
+        con.execute("UPDATE contributions SET status = 'approved', reviewed_at = ? WHERE id = ?", (db.now(), item_id))
+    notify.add(con, request, "contribution", item_id, notify_who(visitor),
+               "%s %s：歌單 %d 首%s" % (perf["event_date"].replace("-", "/"), perf["event_name"], len(payload["setlist"]),
+                                    "（已直接公開）" if live else ""),
+               "/admin/submissions/contribution/%d" % item_id)
     con.commit()
+    notify.kick()
     if live:
         pagecache.invalidate()
     me = ("/en" if lang_of(request) == "en" else "") + "/me/?tab=submissions&msg=" + \
@@ -855,14 +904,20 @@ async def contribute_show(request: Request, con=Depends(get_con)):
     payload["message"] = (form.get("message") or "").strip()[:1000]
     if V.over_daily_limit(con, "show", visitor["id"]):
         return fail("daily_limit", n=V.DAILY_LIMITS["show"])
-    sid = con.execute("INSERT INTO show_submissions (visitor_id, payload_json, created_at) VALUES (?, ?, ?)",
-                      (visitor["id"], json.dumps(payload, ensure_ascii=False), db.now())).lastrowid
+    item_id = con.execute("INSERT INTO show_submissions (visitor_id, payload_json, created_at) VALUES (?, ?, ?)",
+                          (visitor["id"], json.dumps(payload, ensure_ascii=False), db.now())).lastrowid
     live = not db.review_required(con, "show")          # 不用審核：送出就加進演出列表
     if live:
-        create_show(con, con.execute("SELECT * FROM show_submissions WHERE id = ?", (sid,)).fetchone(),
+        create_show(con, con.execute("SELECT * FROM show_submissions WHERE id = ?", (item_id,)).fetchone(),
                     {"event_date": date, "event_name": payload["event_name"], "venue": payload["venue"],
                      "event_type_id": payload["event_type_id"], "city_id": payload["city_id"]}, payload["map_url"])
+    city = con.execute("SELECT name FROM cities WHERE id = ?", (payload["city_id"],)).fetchone()
+    notify.add(con, request, "show", item_id, notify_who(visitor),
+               "%s %s（%s）%s" % (date.replace("-", "/"), payload["event_name"], city["name"] if city else "",
+                                 "（已直接公開）" if live else ""),
+               "/admin/submissions/show/%d" % item_id)
     con.commit()
+    notify.kick()
     if live:
         pagecache.invalidate()
     me = ("/en" if lang_of(request) == "en" else "") + "/me/?tab=submissions&msg=" + \
@@ -900,9 +955,11 @@ def sheets_for_songs(con, lang, song_ids, statuses=("approved",)):
 
 @router.get("/sheets/{sheet_id:int}/")
 def sheet_page(sheet_id: int, request: Request, con=Depends(get_con)):
-    """一份樂譜的頁面：圖、文字譜、演奏影片、讚。只有公開中的看得到。"""
+    """一份樂譜的頁面：圖、文字譜、演奏影片、讚。只有公開中的看得到；從後台按「預覽」（?preview=1）也看得到還沒公開的。"""
     lang = lang_of(request)
-    found = sheets_for_songs(con, lang, [r[0] for r in con.execute("SELECT song_id FROM sheets WHERE id = ?", (sheet_id,))])
+    statuses = ("approved", "pending", "rejected", "removed") if previewing(request, con) else ("approved",)
+    found = sheets_for_songs(con, lang, [r[0] for r in con.execute("SELECT song_id FROM sheets WHERE id = ?", (sheet_id,))],
+                             statuses)
     sheet = next((s for s in found if s["id"] == sheet_id), None) or _404()
     song = con.execute(Q.SONG_SELECT + " WHERE g.id = ?", (sheet["song_id"],)).fetchone()
     visitor = current_visitor(request, con)
@@ -1098,6 +1155,7 @@ async def save_sheet(request, con, visitor, song_id, original, current=None):
         return fail("sheet_too_many", n=SHEET_MAX_FILES)
     if video and urlparse(video).scheme not in ("http", "https"):
         return fail("sheet_bad_video")
+    video = Q.resolve_share_link(video) if video else ""     # Threads／IG 的分享短網址嵌不出來，換成真正的貼文網址
     new_row = not current                              # 新投稿，或公開中的樂譜第一次修改
     if new_row and V.over_daily_limit(con, "sheet", visitor["id"]):
         return fail("daily_limit", n=V.DAILY_LIMITS["sheet"])
@@ -1135,6 +1193,13 @@ async def save_sheet(request, con, visitor, song_id, original, current=None):
     V.remove_unused_media(con, dropped)                 # 修改版還在用原本那份的圖檔時不會刪
     revision = con.execute("SELECT * FROM sheets WHERE id = ? AND replaces_id IS NOT NULL", (sheet_id,)).fetchone()
     if live and revision:
-        publish_sheet_revision(con, revision)
+        sheet_id = publish_sheet_revision(con, revision)     # 修改版那筆刪掉了，通知信連到原本那份
+    song = con.execute("SELECT title FROM songs WHERE id = ?", (song_id,)).fetchone()
+    notify.add(con, request, "sheet", sheet_id, notify_who(visitor),
+               "%s%s｜%s%s" % ("修改：" if original else "", song["title"] if song else "", title,
+                              "（已直接公開）" if live else ""),
+               "/admin/submissions/sheet/%d" % sheet_id)
+    con.commit()
+    notify.kick()
     key = ("sheet_edit_thanks" if original else "sheet_thanks") + ("_live" if live else "")
     return RedirectResponse(me_url(request, key), status_code=303)

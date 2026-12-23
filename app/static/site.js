@@ -88,6 +88,64 @@ window.doughnutTopLabels = {
     yt.classList.add("playing");
   });
 
+  // ---- Instagram／Threads／Facebook：卡片捲到畫面附近就換成官方嵌入碼、載入官方程式（它們會換成貼文並自己調高度）
+  function loadScript(src, onload) {
+    var s = document.createElement("script");
+    s.async = true; s.src = src;
+    if (onload) s.onload = onload;
+    document.body.appendChild(s);
+  }
+  function permalinkBlock(cls, attrs, url) {
+    var q = document.createElement("blockquote"), a = document.createElement("a");
+    q.className = cls;
+    Object.keys(attrs).forEach(function (k) { q.setAttribute(k, attrs[k]); });
+    a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = url;
+    q.appendChild(a);
+    return q;
+  }
+  function loadEmbed(box) {
+    if (box.classList.contains("loaded")) return;
+    var kind = box.dataset.embed, url = box.dataset.embedUrl, btn = $(".social-load", box);
+    box.classList.add("loaded");
+    if (btn) box.removeChild(btn);
+    if (kind === "instagram") {
+      box.appendChild(permalinkBlock("instagram-media", {"data-instgrm-permalink": url, "data-instgrm-version": "14",
+                                                         "data-instgrm-captioned": ""}, url));
+      if (window.instgrm) window.instgrm.Embeds.process();
+      else loadScript("https://www.instagram.com/embed.js");
+    } else if (kind === "threads") {
+      box.appendChild(permalinkBlock("text-post-media", {"data-text-post-permalink": url, "data-text-post-version": "0"}, url));
+      loadScript("https://www.threads.com/embed.js");
+    } else {
+      // Facebook 外掛的寬度要 350～750px，量容器的寬度給它
+      var div = document.createElement("div");
+      div.className = kind === "facebook_video" ? "fb-video" : "fb-post";
+      div.setAttribute("data-href", url);
+      div.setAttribute("data-width", String(Math.max(350, Math.min(750, box.clientWidth || 480))));
+      div.setAttribute("data-show-text", "true");
+      box.appendChild(div);
+      if (window.FB) window.FB.XFBML.parse(box);
+      else {
+        if (!$("#fb-root")) { var root = document.createElement("div"); root.id = "fb-root"; document.body.insertBefore(root, document.body.firstChild); }
+        loadScript("https://connect.facebook.net/" + (document.documentElement.lang === "en" ? "en_US" : "zh_TW") + "/sdk.js#xfbml=1&version=v21.0");
+      }
+    }
+  }
+  var embeds = $$(".social-embed[data-embed]");
+  if (embeds.length && "IntersectionObserver" in window) {
+    var seen = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) { seen.unobserve(en.target); loadEmbed(en.target); } });
+    }, {rootMargin: "400px 0px"});
+    embeds.forEach(function (box) { seen.observe(box); });
+  } else {
+    embeds.forEach(loadEmbed);
+  }
+  // 卡片本身也還能點（自動載入之前、或上面沒跑到時）
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest(".social-load");
+    if (btn) loadEmbed(btn.parentElement);
+  });
+
   // ---- 首頁：換一首
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-another]");
@@ -503,60 +561,55 @@ window.doughnutTopLabels = {
       });
   }
 
-  // 我去過：按了先只改畫面（標成「未儲存」），按列表上方的「儲存參與場次」才一起存。
-  // 同一場在頁面上可能有好幾個按鈕（表格、展開的歌單、手機方塊），一起更新
-  var attendStatus = $("[data-attend-status]"), attendSubmit = $("[data-attend-submit]");
-  var attendPending = {};          // 演出 id → 要改成的狀態（true＝去過）
+  // 我去過／我要去：按了就存。同一場在頁面上可能有好幾個按鈕（表格、展開的歌單、手機方塊），一起更新。
+  // 連按好幾下：同一場一次只送一個請求，送完如果最後要的狀態跟剛存的不一樣再送一次（以最後一下為準）
+  var attendWant = {}, attendBusy = {};
+  function attendButtons(id) { return $$('[data-attend="' + id + '"]'); }
   function showAttend(id, on) {
-    $$('[data-attend="' + id + '"]').forEach(function (b) {
+    attendButtons(id).forEach(function (b) {
       b.classList.toggle("on", on);
-      b.classList.toggle("unsaved", on !== (b.dataset.saved === "1"));
       b.setAttribute("aria-pressed", on ? "true" : "false");
       b.textContent = on ? b.dataset.on : b.dataset.off;
     });
   }
-  function attendDirty(msg) {
-    var n = Object.keys(attendPending).length;
-    attendSubmit.disabled = !n;
-    attendStatus.textContent = msg || (n ? attendStatus.dataset.dirty.replace("{n}", n) : attendStatus.dataset.hint);
-    $("[data-attend-bar]").classList.toggle("dirty", n > 0);
+  function saveAttend(id) {
+    var on = attendWant[id], body = new FormData();
+    body.append(on ? "on" : "off", id);
+    attendBusy[id] = true;
+    postJSON("/api/me/attendance", body).then(function (res) {
+      attendButtons(id).forEach(function (b) { b.dataset.saved = on ? "1" : "0"; });
+      Object.keys(res.counts).forEach(function (pid) {
+        $$('[data-attend-count="' + pid + '"]').forEach(function (c) {
+          c.textContent = res.counts[pid] ? c.dataset.label.replace("{n}", res.counts[pid]) : "";
+        });
+      });
+    }).catch(function (err) {
+      if (err.message === "login") return;
+      // 沒存成功：按鈕上寫「沒存成功」兩秒，再改回資料庫裡的狀態
+      attendWant[id] = attendButtons(id)[0].dataset.saved === "1";
+      attendButtons(id).forEach(function (b) { b.classList.add("failed"); b.textContent = b.dataset.failed; });
+      setTimeout(function () {
+        attendButtons(id).forEach(function (b) { b.classList.remove("failed"); });
+        showAttend(id, attendWant[id]);
+      }, 2000);
+    }).then(function () {
+      attendBusy[id] = false;
+      if (attendWant[id] !== (attendButtons(id)[0].dataset.saved === "1")) saveAttend(id);
+    });
   }
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-attend]");
     if (!btn) return;
     if (btn.dataset.login) { location.href = btn.dataset.login; return; }
-    var id = btn.dataset.attend, on = !btn.classList.contains("on");
-    if (on === (btn.dataset.saved === "1")) delete attendPending[id]; else attendPending[id] = on;
-    showAttend(id, on);
-    attendDirty();
+    if (btn.classList.contains("failed")) return;
+    var id = btn.dataset.attend;
+    attendWant[id] = !btn.classList.contains("on");
+    showAttend(id, attendWant[id]);
+    if (!attendBusy[id]) saveAttend(id);
+    // 回顧頁補勾場次：勾了任何一場就出現「看我的回顧」
+    var ready = $("[data-recap-ready]");
+    if (ready) ready.hidden = !$$("#recap-pick [data-attend].on").length;
   });
-  if (attendSubmit) {
-    attendSubmit.addEventListener("click", function () {
-      var ids = Object.keys(attendPending), body = new FormData();
-      body.append("on", ids.filter(function (id) { return attendPending[id]; }).join(","));
-      body.append("off", ids.filter(function (id) { return !attendPending[id]; }).join(","));
-      attendSubmit.disabled = true;
-      postJSON("/api/me/attendance", body).then(function (res) {
-        ids.forEach(function (id) {
-          $$('[data-attend="' + id + '"]').forEach(function (b) { b.dataset.saved = attendPending[id] ? "1" : "0"; });
-          showAttend(id, attendPending[id]);
-          delete attendPending[id];
-        });
-        Object.keys(res.counts).forEach(function (id) {
-          $$('[data-attend-count="' + id + '"]').forEach(function (c) {
-            c.textContent = res.counts[id] ? c.dataset.label.replace("{n}", res.counts[id]) : "";
-          });
-        });
-        attendDirty(attendStatus.dataset.done);
-      }).catch(function () { attendDirty(attendStatus.dataset.failed); });
-    });
-    // 還有沒存的就離開（換頁、篩選、關分頁）：讓瀏覽器先問一聲
-    window.addEventListener("beforeunload", function (e) {
-      if (!Object.keys(attendPending).length) return;
-      e.preventDefault();
-      e.returnValue = attendStatus.dataset.leave;
-    });
-  }
 
   // ---- 我的 → 喜歡的歌：拖曳 ⋮⋮ 或按 ↑↓ 排順序，放開就存（手機也能拖：用 pointer 事件，不用 HTML5 拖放）
   var likeList = $("[data-like-order]");
