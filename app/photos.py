@@ -25,8 +25,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, db, i18n, pagecache, queries as Q, visitors as V
-from .community import T, check_post, closed, is_admin, login_url, submit_block
+from . import auth, db, i18n, notify, pagecache, queries as Q, visitors as V
+from .community import T, check_post, closed, is_admin, login_url, notify_who, submit_block
 from .web import as_id, current_visitor, get_con, lang_of, render
 
 
@@ -730,10 +730,25 @@ async def upload(request: Request, con=Depends(get_con)):
     con.executemany("INSERT INTO photos (album_id, visitor_id, performance_id, media, file, youtube_id, width, height, "
                     "caption, name_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
     con.execute("UPDATE photo_albums SET updated_at = ? WHERE id = ?", (now, album["id"]))
+    review = db.review_required(con, "photo")
+    notify.add(con, request, "photo", album["id"], notify_who(visitor),
+               upload_summary(target, album, perf, stored, len(yt)) + ("" if review else "（已直接公開）"),
+               "/admin/photos" + ("?show=new" if review else "?show=all"))
     con.commit()
+    notify.kick()
     pagecache.invalidate()                              # 演出列表上的 📷 跟著更新
     return RedirectResponse(prefix(request) + album_url(album) + "?msg=" + quote(T(request, "album_uploaded_review" if db.review_required(con, "photo") else "album_uploaded", n=total)),
                             status_code=303)
+
+
+def upload_summary(target, album, perf, stored, youtube):
+    """通知信裡的一行：傳到哪本相簿、幾張。例：合照・2026/08/30 163braces 小劇場：照片 3 張、影片 1 支"""
+    show = "%s %s" % (perf["event_date"].replace("-", "/"), perf["event_name"]) if perf else ""
+    where = {"show": show, "group": "合照・" + show}.get(target) or "「%s」%s" % (album["title"], "・" + show if show else "")
+    n = {m: sum(1 for media, *_ in stored if media == m) for m in ("image", "video")}
+    parts = [("照片 %d 張" % n["image"]) if n["image"] else "", ("影片 %d 支" % n["video"]) if n["video"] else "",
+             ("YouTube %d 部" % youtube) if youtube else ""]
+    return "%s：%s" % (where, "、".join(p for p in parts if p))
 
 
 # ==================================================================== 自己的照片、相簿：修改、刪除

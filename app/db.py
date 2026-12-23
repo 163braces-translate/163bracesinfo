@@ -79,6 +79,7 @@ SETTINGS = {
     "notify_shows": "1",
     "notify_sheets": "1",
     "notify_marquee": "1",
+    "notify_photos": "1",
     "review_mail_option": "0",          # 「我的 → 設定」顯示「投稿審核結果寄信通知我」；關掉就都不寄給投稿者
     "review_mail_contributions": "1",   # 哪幾種投稿的審核結果要寄
     "review_mail_shows": "1",

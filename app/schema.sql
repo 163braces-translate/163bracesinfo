@@ -368,7 +368,7 @@ CREATE INDEX IF NOT EXISTS photos_visitor ON photos(visitor_id, created_at);
 -- 投稿通知信（app/notify.py）：投稿時記一筆，寄出後填 sent_at（關掉通知時的投稿填 'skipped'）
 CREATE TABLE IF NOT EXISTS notify_queue (
     id          INTEGER PRIMARY KEY,
-    kind        TEXT NOT NULL,     -- contribution／show／sheet／marquee
+    kind        TEXT NOT NULL,     -- contribution／show／sheet／marquee／photo
     item_id     INTEGER,
     who         TEXT NOT NULL DEFAULT '',
     summary     TEXT NOT NULL DEFAULT '',

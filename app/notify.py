@@ -1,4 +1,4 @@
-"""粉絲投稿的通知信：有人投稿（歌單補充、新演出、樂譜、跑馬燈）就寄信給管理者。
+"""粉絲投稿的通知信：有人投稿（歌單補充、新演出、樂譜、跑馬燈、相簿照片）就寄信給管理者。
 
 - 寄件帳號在環境變數：NOTIFY_SMTP_USER（Gmail 帳號）、NOTIFY_SMTP_PASSWORD（Gmail 的應用程式密碼）。
   沒設就不寄。本機測試可以用 NOTIFY_SMTP_HOST／NOTIFY_SMTP_PORT 指到假的寄信伺服器（port 不是 465 就不加密）。
@@ -27,6 +27,7 @@ KINDS = {                       # 種類 → (後台開關的設定, 信裡的�
     "show": ("notify_shows", "新演出"),
     "sheet": ("notify_sheets", "樂譜"),
     "marquee": ("notify_marquee", "跑馬燈"),
+    "photo": ("notify_photos", "相簿照片"),       # 一次上傳一筆（不是一張一筆）
 }
 
 HELO = "163braces.info"         # 跟寄信伺服器打招呼用的名字；不給的話 Python 會去查本機名稱，有時要等好幾秒
