@@ -71,7 +71,7 @@ PRIVACY_ZH = """<h2>我們存了什麼</h2>
 <p>網站使用 Google Analytics 統計瀏覽人數與熱門頁面（會在你的瀏覽器存放 Google 的 Cookie），我們只看匿名的整體數字。</p>
 <h2>誰看得到</h2>
 <p>去過的場次與喜歡的歌預設只有你自己看得到；網站只會顯示匿名的加總（例如「12 位粉絲去過這場」）。你可以在「我的 → 設定」開啟公開個人頁。</p>
-<p>跑馬燈、樂譜與相簿的署名由你每次投稿時選擇：Google 帳號名、自選暱稱或匿名。相簿照片上傳後馬上公開。</p>
+<p>跑馬燈、樂譜與相簿的署名由你每次投稿時選擇：Google 帳號名、自選暱稱或匿名。</p>
 <h2>刪除帳號</h2>
 <p>在「我的 → 設定」可以刪除帳號，所有紀錄與投稿會一起刪除（已經被核准、套用到演出資料的補充除外）。</p>
 <h2>樂譜</h2>
@@ -85,7 +85,7 @@ PRIVACY_EN = """<h2>What we store</h2>
 <p>We use Google Analytics to count visits and see which pages are popular (it sets Google cookies in your browser); we only look at anonymous totals.</p>
 <h2>Who can see it</h2>
 <p>Your shows and liked songs are private by default; the site only shows anonymous totals (e.g. "12 fans were there"). You can turn on a public profile in My page → Settings.</p>
-<p>For ticker messages, sheet music and album photos you choose the name each time: your Google name, your nickname, or anonymous. Album photos are public as soon as you upload them.</p>
+<p>For ticker messages, sheet music and album photos you choose the name each time: your Google name, your nickname, or anonymous.</p>
 <h2>Deleting your account</h2>
 <p>You can delete your account in My page → Settings. All your records and submissions are deleted with it (except corrections already applied to show data).</p>
 <h2>Sheet music</h2>
