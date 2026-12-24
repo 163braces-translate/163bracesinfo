@@ -143,7 +143,8 @@ T = {
     "privacy": ("隱私權政策", "Privacy policy"),
     "attended": ("我去過", "I was there"),
     "attended_on": ("✓ 我去過", "✓ I was there"),
-    "attended_count_short": ("{n} 人去過", "{n} went"),     # 電腦版列表「我去過」按鈕下面
+    "attended_count_short": ("{n} 人去過", "{n} went"),     # 電腦版列表：日期下面
+    "going_count_short": ("{n} 人要去", "{n} going"),       # 同上，還沒演的場次
     "fans_attended": ("{n} 位粉絲去過", "{n} fans were there"),
     "going": ("我要去", "I'm going"),
     "going_on": ("✓ 我要去", "✓ I'm going"),

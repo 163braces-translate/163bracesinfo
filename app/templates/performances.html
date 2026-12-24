@@ -156,9 +156,11 @@
         {% for p in rows %}
           {%- set soon = p.event_date >= today %}
           <tr id="p{{ p.id }}" class="{{ 'soon' if soon }}">
-            {#- 按鈕下面：幾個人去過（存檔後 site.js 依 data-attend-count 更新） #}
-            {% if visitor %}<td class="att-col"><div class="att-stack">{{ attend_button(p, 'att-btn compact') }}<span class="att-count" data-attend-count="{{ p.id }}" data-label="{{ t('attended_count_short', n='{n}') }}">{% if attend_counts.get(p.id) %}{{ t('attended_count_short', n=attend_counts[p.id]) }}{% endif %}</span></div></td>{% endif %}
-            <td class="date">{{ p.event_date | replace('-', '/') }} <span class="w">({{ weekday(p.event_date) }})</span></td>
+            {% if visitor %}<td class="att-col">{{ attend_button(p, 'att-btn compact') }}</td>{% endif %}
+            {#- 日期下面：幾個人去過／要去，有沒有登入都在這裡（按了「我去過」後 site.js 依 data-attend-count 更新） #}
+            {%- set short_key = 'going_count_short' if soon else 'attended_count_short' %}
+            <td class="date">{{ p.event_date | replace('-', '/') }} <span class="w">({{ weekday(p.event_date) }})</span>
+              <span class="att-count" data-attend-count="{{ p.id }}" data-label="{{ t(short_key, n='{n}') }}">{% if attend_counts.get(p.id) %}{{ t(short_key, n=attend_counts[p.id]) }}{% endif %}</span></td>
             <td>
               {% if p.setlist %}
                 {#- 用行內的 span 不用 <button>：按鈕是一整塊，名稱換行時會撐滿整格，後面的 📷 就被擠到下一行 #}
