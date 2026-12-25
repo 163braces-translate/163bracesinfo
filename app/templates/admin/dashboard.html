@@ -10,6 +10,22 @@
 </div>
 
 <div class="dash-grid">
+  {#- 每 30 秒更新一次（admin-online.js）；人數本身最多晚 30 秒左右，原理見 app/online.py #}
+  <section class="card online-card" data-online>
+    <div class="online-side">
+      <h2>現在有幾個人在用</h2>
+      <div class="online-now"><b data-online-total>{{ online.total }}</b><span>人</span></div>
+      <p class="muted small">最近 {{ online.minutes }} 分鐘有在看網站的人（不含你自己、爬蟲）</p>
+      <p class="muted small">登入 <span data-online-logged>{{ online.logged_in }}</span>・沒登入 <span data-online-guests>{{ online.guests }}</span><br>
+        <span data-online-updated></span></p>
+    </div>
+    <div class="online-chart">
+      <h3 class="small">過去 24 小時</h3>
+      <div class="online-plot" data-online-plot></div>
+      <details class="online-table"><summary class="small">看每小時的數字</summary><div data-online-table></div></details>
+    </div>
+    <script type="application/json" data-online-history>{{ online_history | tojson }}</script>
+  </section>
   <section class="card">
     <h2>待處理</h2>
     <ul class="todo">
@@ -43,4 +59,7 @@
     <div class="facts">{% for label, n in counts.items() %}<div class="fact"><b>{{ n }}</b><span>{{ label }}</span></div>{% endfor %}</div>
   </section>
 </div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/admin-online.js?v={{ asset_version }}"></script>
 {% endblock %}

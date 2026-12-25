@@ -377,3 +377,15 @@ CREATE TABLE IF NOT EXISTS notify_queue (
     sent_at     TEXT
 );
 CREATE INDEX IF NOT EXISTS notify_queue_unsent ON notify_queue(sent_at);
+-- 後台首頁「最近 5 分鐘有幾個人在用」（app/online.py）：key 是雜湊過的 cookie 或 IP＋瀏覽器，不存原本的 IP；只留最近 15 分鐘
+CREATE TABLE IF NOT EXISTS online_seen (
+    key         TEXT PRIMARY KEY,
+    logged_in   INTEGER NOT NULL,  -- 1＝有登入（含訪客登入）
+    last_seen   INTEGER NOT NULL   -- Unix 秒數
+);
+-- 同上的折線圖：一分鐘一格（Unix 秒數÷60），那一分鐘「最近 5 分鐘有幾人」；只留 24 小時
+CREATE TABLE IF NOT EXISTS online_history (
+    minute      INTEGER PRIMARY KEY,
+    total       INTEGER NOT NULL,
+    logged_in   INTEGER NOT NULL
+);

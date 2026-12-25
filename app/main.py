@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import admin, auth, backup, community, db, holidays, i18n, navigation, notify, pagecache, photos, queries as Q, taiwan
+from . import admin, auth, backup, community, db, holidays, i18n, navigation, notify, online, pagecache, photos, queries as Q, taiwan
 from .web import HERE, as_id, get_con, lang_of, previewing, render, venue_url
 
 
@@ -51,6 +51,7 @@ async def lifespan(app):
     finally:
         con.close()
     notify.kick()               # 上次關機前還沒寄的投稿通知（等 10 分鐘時剛好重新啟動）
+    online.start()              # 後台首頁的在線人數：背景每 30 秒寫一次、每分鐘記一格折線圖
     yield
 
 
@@ -94,6 +95,7 @@ async def clear_cache_after_admin_save(request, call_next):
         pagecache.invalidate()
     backup.maybe_weekly()           # 正式站每週自動備份（每小時才真的檢查一次）
     holidays.maybe_daily()          # 正式站每天看一次人事行政總處有沒有新的辦公日曆表
+    online.touch(request, response.status_code)     # 後台首頁的「最近 5 分鐘在線」：只記在記憶體，背景才寫資料庫
     return response
 app.include_router(admin.router)          # 這兩個都要在下面的萬用路由之前
 app.include_router(community.router)

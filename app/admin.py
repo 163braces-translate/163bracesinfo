@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import auth, backup, db, holidays, maps, navigation, notify, pagetree, queries as Q, taiwan, visitors as V
+from . import auth, backup, db, holidays, maps, navigation, notify, online, pagetree, queries as Q, taiwan, visitors as V
 from .web import ASSET_VERSION
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -205,6 +205,8 @@ def dashboard(request: Request, con=Depends(user_required)):
     today = Q.today()
     return page(request, "dashboard.html", {
         "nav": "dashboard",
+        "online": online.counts(con),
+        "online_history": online.history(con),
         "review": con.execute("SELECT id, title, review_json FROM lyrics WHERE review_json != '[]' "
                               "ORDER BY sort_order").fetchall(),
         "unmapped": con.execute("SELECT COUNT(*) FROM songs WHERE lyrics_id IS NULL").fetchone()[0],
@@ -221,6 +223,12 @@ def dashboard(request: Request, con=Depends(user_required)):
                    for table, label in [("performances", "演出"), ("songs", "歌曲"), ("lyrics", "歌詞"),
                                         ("pages", "頁面"), ("images", "圖片")]},
     })
+
+
+@router.get("/api/online")
+def online_api(request: Request, con=Depends(user_required)):
+    """總覽頁每 30 秒來拿一次最新的在線人數。"""
+    return JSONResponse({**online.counts(con), "history": online.history(con)}, headers={"Cache-Control": "no-store"})
 
 
 # ==================================================================== 簡單資料表
