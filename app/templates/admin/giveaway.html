@@ -1,0 +1,157 @@
+{% extends "admin/base.html" %}
+{% block title %}IG 留言抽獎{% endblock %}
+{% block content %}
+{#- admin-giveaway.js：留言與規則只在瀏覽器裡處理；抽獎紀錄存資料庫（giveaway_draws） #}
+<div class="giveaway" id="giveaway" data-export="/static/giveaway-export.js?v={{ asset_version }}">
+<h1>IG 留言抽獎</h1>
+<p class="muted">匯入 Instagram 貼文的留言，篩出有標記好友的人，公開抽出得獎者。匯入的留言只在這台電腦的瀏覽器裡處理，不會傳到網站；抽獎紀錄會存到網站，換電腦登入後台也看得到。</p>
+
+<section class="card">
+  <h2>1. 匯入留言</h2>
+  <div class="gw-import">
+    <div>
+      <ol class="gw-steps">
+        <li>用電腦瀏覽器登入 Instagram，打開抽獎貼文，網址要像 <kbd>instagram.com/p/…</kbd></li>
+        <li>按 <kbd>⌥ ⌘ I</kbd>（Windows 是 <kbd>F12</kbd>），切到 Console 分頁</li>
+        <li>複製下面的匯出腳本，貼到 Console 後按 Enter。瀏覽器若擋住貼上，先手動輸入 <kbd>allow pasting</kbd></li>
+        <li>等右下角進度跑完，把下載的 <kbd>ig-comments-….json</kbd> 拖進來</li>
+      </ol>
+      <p><button class="btn primary" id="copyScript" type="button">複製匯出腳本</button></p>
+      <div class="gw-drop" id="drop">
+        <b>把留言檔案拖到這裡</b>
+        <label class="btn gw-file">選擇檔案<input type="file" id="file" accept=".json,.csv,.tsv,.txt"></label>
+        <span class="help">支援 JSON、CSV、TSV、純文字</span>
+      </div>
+      <div class="gw-loadbar" id="loadbar" hidden><p class="small muted" id="loadtext"></p><div class="gw-bar" role="progressbar" aria-label="匯入進度" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
+      <details class="gw-more"><summary>改用貼上的方式</summary>
+        <textarea id="paste" rows="5" aria-label="貼上留言" placeholder="每行一則，帳號在前：&#10;demo.amy @demo.ben 一起抽！"></textarea>
+        <p><button class="btn small" id="usePaste" type="button">匯入貼上的內容</button></p>
+      </details>
+      <details class="gw-more"><summary>查看匯出腳本內容</summary>
+        <p class="help">腳本只讀取這篇貼文的留言並存成檔案，不讀密碼，也不會把資料傳到別處。它用的是 Instagram 網頁版的非公開介面，不是官方支援的方式，請只用在自己的貼文，不要短時間反覆執行。</p>
+        <pre class="gw-pre" id="scriptView" tabindex="0">載入中…</pre>
+      </details>
+    </div>
+    <aside class="gw-post" aria-label="貼文預覽">
+      <p class="empty" id="postEmpty">匯入匯出檔後，這裡會顯示貼文預覽，確認是不是抽獎的那篇。</p>
+      <div id="postBody" hidden>
+        <div id="embed"></div>
+        <dl id="postInfo"></dl>
+        <p id="postLink"></p>
+        <p class="help">預覽由 Instagram 提供。不公開或關閉嵌入的貼文不會顯示，瀏覽器的阻擋功能也可能擋掉它；看不到預覽不影響抽獎。</p>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section class="card">
+  <h2>2. 抽獎規則設定</h2>
+  <form class="gw-rules" id="rules" onsubmit="return false">
+    <div>
+      <div class="form-row"><label class="field" for="minTags">至少標記幾個人</label>
+        <input id="minTags" type="number" min="0" max="20" value="1"><p class="help">算同一則留言裡的不同帳號；標記自己或主辦人不算</p></div>
+      <div class="form-row"><label class="field" for="keyword">必須包含的文字（選填）</label>
+        <input id="keyword" type="text" placeholder="例如 #新年抽獎"></div>
+      <div class="form-row"><label class="field" for="exclude">排除的帳號</label>
+        <textarea id="exclude" rows="3"></textarea><p class="help">主辦人、工作人員、小帳，用空白或換行分開。匯出檔的貼文作者會自動加入</p></div>
+    </div>
+    <div>
+      <div class="form-row"><label class="field" for="mode">同一人留言多次怎麼算</label>
+        <select id="mode"><option value="person">每人一次機會</option><option value="comment">每則有效留言一次機會</option></select>
+        <p class="help" id="modeHelp"></p></div>
+      <div class="form-row"><label class="field" for="deadline">留言截止時間（選填）</label>
+        <input id="deadline" type="datetime-local"><p class="help">以這台電腦的時區計算，之後的留言不算</p>
+        <div class="gw-clock">
+          <dl>
+            <dt>這台電腦</dt><dd id="tLocal"></dd>
+            <dt>網站伺服器</dt><dd id="tServer">讀取中…</dd>
+            <dt>伺服器（UTC）</dt><dd id="tUtc">讀取中…</dd>
+          </dl>
+          <p id="tDiff"></p>
+          <p id="tCut"></p>
+        </div>
+      </div>
+    </div>
+  </form>
+  <p class="help">留言文字看不出標記的帳號是否真實存在，也看不出有沒有追蹤或按讚，公布前請點開得獎者確認。</p>
+</section>
+
+<section class="card">
+  <h2>3. 抽獎名單預覽</h2>
+  <dl class="gw-flow">
+    <div><dt>主留言</dt><dd id="nAll">0</dd></div>
+    <div><dt>符合規則</dt><dd id="nOk">0</dd></div>
+    <div class="gw-people"><dt>有效參加者</dt><dd id="nPeople">0</dd></div>
+  </dl>
+  <p class="gw-status small" id="status" role="status"></p>
+  <div class="filterbar">
+    <input id="search" type="search" aria-label="搜尋帳號或留言" placeholder="搜尋帳號或留言（左右兩邊一起篩）">
+  </div>
+  {#- 左邊：每則留言；右邊：每個帳號有幾則合格留言。都在固定高度的框框裡捲動，捲到底自動再載入 100 筆 #}
+  <div class="gw-lists">
+    <div>
+      <div class="gw-list-head">
+        <h3>留言</h3>
+        <div class="status-filter gw-tabs" id="tabs"><button type="button" data-v="ok" aria-pressed="true">符合</button><button type="button" data-v="no" aria-pressed="false">不符合</button></div>
+      </div>
+      <div class="gw-rows-box" id="rowsBox" tabindex="0" aria-label="留言名單">
+        <ul class="gw-rows" id="rows"></ul>
+        <p class="gw-rows-more small muted" id="more" hidden>往下捲載入更多…</p>
+      </div>
+      <p class="help" id="rowsNote"></p>
+    </div>
+    <div>
+      <div class="gw-list-head">
+        <h3>參加者統計</h3>
+        <span class="small muted" id="statCount"></span>
+      </div>
+      <div class="gw-rows-box" id="statBox" tabindex="0" aria-label="參加者統計">
+        <ul class="gw-stats" id="statRows"></ul>
+        <p class="gw-rows-more small muted" id="statMore" hidden>往下捲載入更多…</p>
+      </div>
+      <p class="help">依合格留言數排序，點帳號可以展開看他所有的留言。</p>
+    </div>
+  </div>
+</section>
+
+<section class="card gw-ticket" aria-labelledby="drawHead">
+  <div class="gw-face">
+    <h2 id="drawHead">4. 開始抽獎</h2>
+    <div class="form-row"><label class="field" for="title">活動名稱</label>
+      <input id="title" type="text" maxlength="60" placeholder="例如：新年留言抽獎（開獎畫面和公告會顯示）"></div>
+    <div class="gw-counts">
+      <label class="gw-count" for="winners">抽出 <input id="winners" type="number" min="1" max="50" value="2" inputmode="numeric"> 位得獎者</label>
+      <label class="gw-count" for="backups">候補 <input id="backups" type="number" min="0" max="50" value="0" inputmode="numeric"> 位</label>
+    </div>
+    <p class="help">候補依抽籤順序編號（候補 1、候補 2…）。得獎者不符資格時，由候補 1 開始依序遞補。</p>
+  </div>
+  <div class="gw-stub">
+    <button class="btn primary gw-go" id="go" type="button">開始抽獎</button>
+    <p class="small muted" id="goNote"></p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>5. 抽獎紀錄</h2>
+  <p class="help">每次抽獎都會留下一筆，包含重抽。紀錄在開獎前就存進網站，存不進去就不會開獎；遞補也會一起存。</p>
+  <div class="gw-history" id="history"><p class="empty">讀取中…</p></div>
+  <p><button class="btn small" id="wipe" type="button">清除這台電腦上匯入的留言</button></p>
+</section>
+
+<dialog class="gw-stage" id="stage" aria-label="開獎">
+  <canvas id="fx"></canvas>
+  <div class="gw-box">
+    <h2 id="sTitle"></h2>
+    <p id="phase" role="status"></p>
+    <div class="gw-bar" id="drawbar" role="progressbar" aria-label="抽獎進度" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div class="gw-reel" id="reel" aria-hidden="true"><ul></ul></div>
+    <ul class="gw-podium" id="podium"></ul>
+    <div class="gw-stage-backups" id="sBackups" hidden><h3>候補名單</h3><ol></ol></div>
+    <p class="gw-actions" id="during"><button class="btn" id="skip" type="button">跳過動畫</button></p>
+    <p class="gw-actions" id="after" hidden><button class="btn primary" id="copyWin" type="button">複製公告文字</button><button class="btn" id="saveWin" type="button">下載抽獎紀錄</button><button class="btn" id="closeStage" type="button">回到名單</button></p>
+  </div>
+</dialog>
+<div class="gw-toast" id="toast" role="status" hidden></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/admin-giveaway.js?v={{ asset_version }}"></script>{% endblock %}

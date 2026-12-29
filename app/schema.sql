@@ -389,3 +389,13 @@ CREATE TABLE IF NOT EXISTS online_history (
     total       INTEGER NOT NULL,
     logged_in   INTEGER NOT NULL
 );
+-- 後台「IG 留言抽獎」的抽獎紀錄（/admin/giveaway）：record 是整筆紀錄的 JSON
+--   （活動名稱、規則、種子、籤單、抽籤順序、得獎與候補人數、遞補狀態…，格式由 admin-giveaway.js 決定）。
+--   留言名單本身不存，只在管理者的瀏覽器裡處理
+CREATE TABLE IF NOT EXISTS giveaway_draws (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT NOT NULL DEFAULT '',
+    record      TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);

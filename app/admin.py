@@ -1459,6 +1459,83 @@ async def sheet_review(item_id: int, request: Request, con=Depends(user_required
     return done("/admin/submissions/sheet/%d" % item_id, {"approved": "已公開", "rejected": "已退回", "removed": "已下架"}[status])
 
 
+# ==================================================================== IG 留言抽獎
+# 留言名單與規則在瀏覽器裡處理（localStorage），不上傳；抽獎紀錄存資料庫（見下面的 API）。
+# HEAD 是給頁面對時用的：讀回應的 Date 標頭，看管理者電腦的時鐘準不準。
+@router.api_route("/giveaway", methods=["GET", "HEAD"])
+def giveaway(request: Request, con=Depends(user_required)):
+    return page(request, "giveaway.html", {"nav": "giveaway"})
+
+
+# 抽獎紀錄存在資料庫（giveaway_draws），任何電腦登入後台都看得到，也跟著每週備份。
+# 開獎前就先存：存不進去就不開獎，結果才不會只留在畫面上。
+GIVEAWAY_MAX_BYTES = 4 * 1024 * 1024      # 一筆紀錄含完整籤單；上萬則留言也遠低於這個
+
+
+def _giveaway_row(con, draw_id):
+    row = con.execute("SELECT * FROM giveaway_draws WHERE id = ?", (draw_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "找不到這筆抽獎紀錄")
+    return row
+
+
+async def _json_body(request):
+    body = await request.body()
+    if len(body) > GIVEAWAY_MAX_BYTES:
+        raise HTTPException(413, "抽獎紀錄太大")
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise HTTPException(400, "格式不對")
+    if not isinstance(data, dict):
+        raise HTTPException(400, "格式不對")
+    return data
+
+
+@router.get("/api/giveaway/draws")
+def giveaway_draws(request: Request, con=Depends(user_required)):
+    rows = con.execute("SELECT id, record FROM giveaway_draws ORDER BY created_at DESC, id DESC LIMIT 200").fetchall()
+    return JSONResponse([{**json.loads(r["record"]), "id": r["id"]} for r in rows], headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/giveaway/draws")
+async def giveaway_draw_create(request: Request, con=Depends(user_required)):
+    rec = await _json_body(request)
+    order = rec.get("order")
+    if not isinstance(order, list) or not order or not isinstance(rec.get("count"), int) or not rec.get("seed"):
+        raise HTTPException(400, "抽獎紀錄不完整")
+    rec.pop("id", None)
+    stamp = db.now()
+    cur = con.execute("INSERT INTO giveaway_draws (title, record, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                      (str(rec.get("title") or "")[:60], json.dumps(rec, ensure_ascii=False), stamp, stamp))
+    con.commit()
+    return {"id": cur.lastrowid}
+
+
+@router.post("/api/giveaway/draws/{draw_id:int}")
+async def giveaway_draw_update(draw_id: int, request: Request, con=Depends(user_required)):
+    """只能改遞補狀態（誰不符資格、名單往下揭曉到第幾位）；抽籤結果本身不能改。"""
+    change = await _json_body(request)
+    rec = json.loads(_giveaway_row(con, draw_id)["record"])
+    order, out, shown = rec.get("order") or [], change.get("out"), change.get("shown")
+    if (not isinstance(out, list) or not all(u in order for u in out) or
+            not isinstance(shown, int) or not rec.get("count", 0) <= shown <= len(order)):
+        raise HTTPException(400, "遞補資料不對")
+    rec["out"], rec["shown"] = out, shown
+    con.execute("UPDATE giveaway_draws SET record = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(rec, ensure_ascii=False), db.now(), draw_id))
+    con.commit()
+    return {"ok": True}
+
+
+@router.post("/api/giveaway/draws/{draw_id:int}/delete")
+def giveaway_draw_delete(draw_id: int, request: Request, con=Depends(user_required)):
+    _giveaway_row(con, draw_id)
+    con.execute("DELETE FROM giveaway_draws WHERE id = ?", (draw_id,))
+    con.commit()
+    return {"ok": True}
+
+
 # ==================================================================== 跑馬燈與粉絲帳號
 @router.get("/marquee")
 def marquee_admin(request: Request, con=Depends(user_required)):
